@@ -1,3 +1,4 @@
+import { ingestionRepairZh } from '../ingestionRepair'
 import { sceneLaunchZh } from '../sceneLaunch'
 import { uiZh } from '../ui'
 import { cleanupZh } from '../cleanup'
@@ -6,6 +7,7 @@ import { prefsEditorZh } from '../prefsEditor'
 import { onlineZh } from '../online'
 import { depCompletionZh } from '../depCompletion'
 export default {
+  ingestionRepair: ingestionRepairZh,
   sceneLaunch: sceneLaunchZh,
   ui: uiZh,
   cleanup: cleanupZh,
@@ -118,6 +120,14 @@ export default {
     "preview": "预览",
     "scanning": "正在检查…",
     "previewTitle": "确认要放入的资源",
+    sections: { incoming: '入库：', cleanup: '清理：' },
+    sectionEmpty: { incoming: '没有需要放入的资源包。', cleanup: '没有需要清理的资源包。' },
+    sectionHelp: { incoming: '这些资源包会放进游戏目录。', cleanup: '重复或较旧的资源包会移入回收站，需要时可以恢复。' },
+    sectionTotal: '共 {count} 个', viewDetails: '查看资源包详情：{name}',
+    resourceLoading: '正在读取资源信息…', resourceReadFailed: '没能读取资源信息', thumbnailFailed: '预览图暂时无法显示',
+    detailCreator: '作者', detailVersion: '版本', detailSize: '大小', detailContents: '包内文件',
+    detailSource: '当前文件位置', detailDestination: '放入后的位置', retireAction: '移入回收站',
+    detailDependencies: '作者声明的依赖（{count}）',
     "summary": "共 {total} 个资源包：放入 {moved} 个 · 移入回收站 {retired} 个 · 跳过 {skipped} 个",
     "execute": "放入游戏",
     "executing": "正在放入，请稍候…",

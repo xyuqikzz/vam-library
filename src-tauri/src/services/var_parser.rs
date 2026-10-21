@@ -24,18 +24,24 @@ fn parse_var_filename(filename: &str) -> Result<(String, String, i32), AppError>
 /// PackageMeta, infers resource types from the content list, and returns
 /// a fully populated VarPackage struct.
 pub fn parse_var_file(path: &Path) -> Result<VarPackage, AppError> {
-    parse_var_file_internal(path, false).map(|(package, _)| package)
+    parse_var_file_internal(path, false, None).map(|(package, _)| package)
 }
 
 /// Only the download path may fall back to a basic index. Strict scans and
 /// dependency analysis must still report incomplete metadata instead of guessing.
 pub fn parse_downloaded_var(path: &Path) -> Result<(VarPackage, Option<String>), AppError> {
-    parse_var_file_internal(path, true)
+    parse_var_file_internal(path, true, None)
+}
+
+/// Used only for a validated, in-memory ingestion repair candidate.
+pub(crate) fn parse_var_with_metadata(path: &Path, text: &str) -> Result<VarPackage, AppError> {
+    parse_var_file_internal(path, false, Some(text)).map(|(package, _)| package)
 }
 
 fn parse_var_file_internal(
     path: &Path,
     allow_metadata_warning: bool,
+    metadata_override: Option<&str>,
 ) -> Result<(VarPackage, Option<String>), AppError> {
     let mut warning = None;
     // Get file metadata
@@ -88,7 +94,7 @@ fn parse_var_file_internal(
                 ))
             })?;
 
-            match serde_json::from_str::<PackageMeta>(contents.trim_start_matches('\u{feff}')) {
+            match serde_json::from_str::<PackageMeta>(metadata_override.unwrap_or(&contents).trim_start_matches('\u{feff}')) {
                 Ok(meta) => Some(meta),
                 Err(error) if allow_metadata_warning => {
                     warning = Some(format!("文件已保存，meta.json 格式异常（{}）；仅建立基础索引，依赖信息不可用。原文件未修改。", error));

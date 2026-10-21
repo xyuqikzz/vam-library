@@ -124,6 +124,7 @@ pub fn run() {
             commands::deduplication::empty_cleanup_trash,
             commands::migration::preview_migration,
             commands::ingestion::preview_ingestion,
+            commands::ingestion::get_ingestion_resource,
             commands::ingestion::execute_ingestion,
             commands::external_import::take_external_import_requests,
             commands::migration::execute_migration,

@@ -2,9 +2,9 @@
   <UiModal
     ref="dialog"
     class="cleanup-preview-modal"
-    large
-    :title="t('cleanup.dialogTitle', { count: requested.length })"
-    :description="t('cleanup.scope')"
+    :large="!result"
+    :title="result?.status === 'completed' ? t('cleanup.resultTitle') : t('cleanup.dialogTitle', { count: requested.length })"
+    :description="result ? undefined : t('cleanup.scope')"
     :close-disabled="executing || confirming"
     @cancel.prevent="close"
     imperative
@@ -189,19 +189,26 @@
       </template>
 
       <div v-if="result" class="cleanup-result">
-        <p role="status" class="cleanup-group-title"><Icon name="check" />{{ t(`cleanup.status.${result.status}`) }}</p>
-        <p v-if="result.status === 'completed'" class="cleanup-result-summary">{{ t('cleanup.resultSummary', { count: result.files.filter(f => f.status === 'trashed').length, size: formatSize(result.files.filter(f => f.status === 'trashed').reduce((total, f) => total + f.original.size, 0)) }) }}</p>
+        <div class="cleanup-result-overview">
+          <Icon :name="result.status === 'completed' ? 'check' : 'warning'" class="cleanup-result-icon" :class="{ 'is-completed': result.status === 'completed' }" />
+          <div class="cleanup-result-copy">
+            <p role="status" class="cleanup-result-summary">{{ result.status === 'completed' ? t('cleanup.resultSummary', { count: result.files.filter(f => f.status === 'trashed').length, size: formatSize(result.files.filter(f => f.status === 'trashed').reduce((total, f) => total + f.original.size, 0)) }) : t(`cleanup.status.${result.status}`) }}</p>
+            <p v-if="result.status === 'completed'" class="cleanup-result-hint">{{ t('cleanup.resultRestoreHint') }}</p>
+          </div>
+        </div>
         <details v-if="result.errors.length" class="cleanup-list-section">
           <summary class="cleanup-detail-title">{{ t('cleanup.errorDetails') }}</summary>
           <p v-for="message in result.errors" :key="message" class="error cleanup-diagnostic-entry">{{ message }}</p>
         </details>
-        <UiButton @click="viewBatch" variant="secondary">{{ t('cleanup.viewBatch') }}</UiButton>
       </div>
     </div>
     <template #footer>
       <span v-if="preview && !result && !busy" class="cleanup-footer-note">{{ t(preview.items.length ? 'cleanup.restoreHint' : decide.length ? 'cleanup.decideFirst' : 'cleanup.previewEmptyHelp') }}</span>
       <UiButton v-if="busy" @click="stop" variant="secondary">{{ t('cleanup.stop') }}</UiButton>
-      <UiButton v-else-if="result" @click="close" variant="secondary">{{ t('common.close') }}</UiButton>
+      <template v-else-if="result">
+        <UiButton class="cleanup-result-link" @click="viewBatch" variant="secondary">{{ t('cleanup.viewBatch') }}</UiButton>
+        <UiButton @click="close" variant="secondary">{{ t('common.close') }}</UiButton>
+      </template>
       <template v-else>
         <UiButton :disabled="confirming" @click="close" variant="ghost">{{ t('common.cancel') }}</UiButton>
         <UiButton ref="executeAction" :disabled="!preview?.items.length || confirming" @click="execute" variant="primary">
@@ -743,5 +750,15 @@ onUnmounted(() => {
 .cleanup-consumer-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1) var(--space-item); list-style: none; margin: 0; padding: 0; }
 @media (max-width: 600px) { .cleanup-consumer-list { grid-template-columns: minmax(0, 1fr); } }
 .cleanup-progress-copy { display: flex; flex: 1; flex-direction: column; gap: var(--space-item); min-width: 0; }
-.cleanup-result-summary { color: var(--text-secondary); font-size: var(--text-sm); }
+.cleanup-result-overview {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-stack);
+}
+.cleanup-result-icon { flex-shrink: 0; color: var(--color-warning); }
+.cleanup-result-icon.is-completed { color: var(--color-success); }
+.cleanup-result-copy { display: flex; flex-direction: column; gap: var(--space-item); min-width: 0; }
+.cleanup-result-summary { color: var(--text-primary); font-size: var(--text-base); line-height: var(--leading-relaxed); }
+.cleanup-result-hint { color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--leading-relaxed); }
+.cleanup-result-link { margin-right: auto; }
 </style>

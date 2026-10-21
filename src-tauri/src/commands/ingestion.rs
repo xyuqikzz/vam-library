@@ -6,6 +6,7 @@ use crate::services::{
     install_context::resolve_install_context, resource_files as files, var_parser,
 };
 use files::DiskFile;
+use crate::services::metadata_repair::{self, MetadataRepair, RepairFailure};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -20,6 +21,8 @@ pub struct IngestionConfig {
     mode: MigrationMode,
     custom_folder: String,
     locale: Option<String>,
+    #[serde(default)]
+    repair_metadata: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -28,9 +31,16 @@ pub struct IngestionGroup {
     source: String,
     destination: String,
     incoming: bool,
+    repair: Option<MetadataRepair>,
     retired: Vec<DiskFile>,
     #[serde(skip)]
     winner: DiskFile,
+}
+
+#[derive(Clone, Serialize)]
+pub struct IngestionRepairIssue {
+    source: String,
+    problem: RepairFailure,
 }
 
 #[derive(Clone, Serialize)]
@@ -43,6 +53,8 @@ pub struct IngestionPreview {
     retire_count: usize,
     skipped: usize,
     warnings: Vec<String>,
+    repair_checked: bool,
+    repair_issues: Vec<IngestionRepairIssue>,
     groups: Vec<IngestionGroup>,
 }
 
@@ -269,6 +281,7 @@ fn build_plan(
         .map_err(|e| e.to_string())?
         .as_nanos();
     let mut groups = vec![];
+    let mut repair_issues = vec![];
     let mut destinations = HashSet::new();
     for (family, mut candidates) in families {
         candidates.sort_by(|a, b| {
@@ -281,7 +294,31 @@ fn build_plan(
                 .then_with(|| a.0.path.cmp(&b.0.path))
         });
         let (winner, incoming, _) = &candidates[0];
-        let pkg = var_parser::parse_var_file(Path::new(&winner.path));
+        let mut repair = None;
+        let mut pkg = var_parser::parse_var_file(Path::new(&winner.path));
+        if pkg.is_err() && !blocked.contains(&family) {
+            let problem = if !incoming {
+                Some(RepairFailure { code: "installed", detail: pkg.as_ref().err().unwrap().to_string() })
+            } else if !config.repair_metadata {
+                Some(RepairFailure { code: "unchecked", detail: pkg.as_ref().err().unwrap().to_string() })
+            } else {
+                match metadata_repair::inspect(Path::new(&winner.path)) {
+                    Ok(candidate) => {
+                        pkg = var_parser::parse_var_with_metadata(Path::new(&winner.path), &candidate.text);
+                        if let Err(error) = &pkg {
+                            Some(RepairFailure { code: "metadata", detail: error.to_string() })
+                        } else {
+                            repair = Some(candidate);
+                            None
+                        }
+                    }
+                    Err(error) => Some(error),
+                }
+            };
+            if let Some(problem) = problem {
+                repair_issues.push(IngestionRepairIssue { source: winner.path.clone(), problem });
+            }
+        }
         if blocked.contains(&family) || pkg.is_err() {
             skipped += candidates.iter().filter(|c| c.1).count();
             warnings.push(format!(
@@ -332,6 +369,7 @@ fn build_plan(
             source: winner.path.clone(),
             destination: destination.to_string_lossy().into_owned(),
             incoming: *incoming,
+            repair,
             winner: winner.clone(),
             retired: candidates.iter().skip(1).map(|c| c.0.clone()).collect(),
         });
@@ -350,6 +388,8 @@ fn build_plan(
         retire_count: groups.iter().map(|g| g.retired.len()).sum(),
         skipped,
         warnings,
+        repair_checked: config.repair_metadata,
+        repair_issues,
         groups,
     };
     Ok(IngestionPlan {
@@ -404,9 +444,13 @@ fn execute_group(
     for file in &group.retired {
         files::verify(file)?;
     }
-    // Parse before moving anything so a corrupt winner cannot replace working resources.
-    let mut pkg =
-        var_parser::parse_var_file(Path::new(&group.source)).map_err(|e| e.to_string())?;
+    // Fully validate a task-owned repaired copy before retiring any installed file.
+    let prepared = group.repair.as_ref()
+        .map(|repair| metadata_repair::prepare_copy(Path::new(&group.source), repair))
+        .transpose()?;
+    let import_source = prepared.as_ref().map(|copy| copy.path.as_path())
+        .unwrap_or_else(|| Path::new(&group.source));
+    let mut pkg = var_parser::parse_var_file(import_source).map_err(|e| e.to_string())?;
     pkg.file_path = group.destination.clone();
     let mut moved: Vec<(PathBuf, PathBuf)> = vec![];
     let result = db.with_conn(|conn| {
@@ -425,9 +469,11 @@ fn execute_group(
         }
         if group.incoming {
             files::verify(&group.winner).map_err(AppError::Io)?;
-            files::transfer(Path::new(&group.source), Path::new(&group.destination), "move").map_err(AppError::Io)?;
-            moved.push((PathBuf::from(&group.source), PathBuf::from(&group.destination)));
-            files::update_index_path(&tx, &group.source, &group.destination)?;
+            files::transfer(import_source, Path::new(&group.destination), "move").map_err(AppError::Io)?;
+            moved.push((import_source.to_path_buf(), PathBuf::from(&group.destination)));
+            if prepared.is_none() {
+                files::update_index_path(&tx, &group.source, &group.destination)?;
+            }
         }
         files::index_parsed_package(&tx, &pkg)?;
         if group.incoming {
@@ -482,10 +528,115 @@ pub async fn preview_ingestion(
     .map_err(|e| e.to_string())?
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+pub struct IngestionResource {
+    id: String,
+    creator: String,
+    name: String,
+    version: i32,
+    size_bytes: u64,
+    resource_types: Vec<String>,
+    description: Option<String>,
+    dependencies: Vec<String>,
+    content_count: usize,
+    thumbnail: Option<String>,
+    thumbnail_error: Option<String>,
+}
+
+fn preview_resource_file(plan: &IngestionPlan, plan_id: &str, path: &str) -> Result<DiskFile, String> {
+    if plan.preview.plan_id != plan_id {
+        return Err("入库预览已失效，请重新预览".into());
+    }
+    let key = files::path_key(path);
+    plan.preview.groups.iter()
+        .flat_map(|group| std::iter::once(&group.winner).chain(group.retired.iter()))
+        .find(|file| files::path_key(&file.path) == key)
+        .cloned()
+        .ok_or_else(|| "这个文件不在本次入库预览中，请重新预览".into())
+}
+
+fn read_ingestion_resource(file: &DiskFile, cache_directory: &Path) -> Result<IngestionResource, String> {
+    read_ingestion_resource_with_repair(file, cache_directory, None)
+}
+
+fn read_ingestion_resource_with_repair(file: &DiskFile, cache_directory: &Path, repair: Option<&MetadataRepair>) -> Result<IngestionResource, String> {
+    files::verify(file)?;
+    let path = Path::new(&file.path);
+    let cache = crate::services::preview_cache::PreviewCache::new(cache_directory, path, if repair.is_some() { "ingestion:repaired-metadata" } else { "ingestion:metadata" })?;
+    let mut resource = cache.json(|| {
+        let package = match repair {
+            Some(repair) => var_parser::parse_var_with_metadata(path, &repair.text),
+            None => var_parser::parse_var_file(path),
+        }.map_err(|e| e.to_string())?;
+        let mut dependencies: Vec<String> = package.meta.as_ref()
+            .map(|meta| meta.dependencies.keys().cloned().collect()).unwrap_or_default();
+        dependencies.sort();
+        Ok(IngestionResource {
+            description: package.meta.as_ref().and_then(|meta| meta.description.clone()),
+            id: package.id,
+            creator: package.creator,
+            name: package.name,
+            version: package.version,
+            size_bytes: package.size_bytes,
+            resource_types: package.resource_types,
+            content_count: package.contents.len(),
+            dependencies,
+            thumbnail: None,
+            thumbnail_error: None,
+        })
+    })?;
+    match super::packages::thumbnail_for_path(path, &resource.id, cache_directory) {
+        Ok(thumbnail) => resource.thumbnail = thumbnail,
+        Err(error) => resource.thumbnail_error = Some(error),
+    }
+    files::verify(file)?;
+    Ok(resource)
+}
+
+/// Read only a fingerprinted file belonging to the current preview. Package IDs
+/// alone cannot distinguish an incoming archive from its installed/older copies.
+#[tauri::command]
+pub async fn get_ingestion_resource(
+    app_handle: tauri::AppHandle,
+    plan_id: String,
+    path: String,
+) -> Result<IngestionResource, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (file, repair) = {
+            let state = app_handle.state::<IngestionState>();
+            let guard = state.0.lock().map_err(|e| e.to_string())?;
+            let plan = guard.as_ref().ok_or("入库预览已失效，请重新预览")?;
+            let file = preview_resource_file(plan, &plan_id, &path)?;
+            let repair = plan.preview.groups.iter()
+                .find(|group| files::path_key(&group.source) == files::path_key(&file.path))
+                .and_then(|group| group.repair.clone());
+            (file, repair)
+        };
+        let cache = super::packages::thumbnail_directory(&app_handle)?;
+        match repair {
+            Some(repair) => read_ingestion_resource_with_repair(&file, &cache, Some(&repair)),
+            None => read_ingestion_resource(&file, &cache),
+        }
+    }).await.map_err(|e| e.to_string())?
+}
+
+fn validate_repair_acknowledgements(plan: &IngestionPlan, accepted: &[String]) -> Result<(), String> {
+    let accepted: HashSet<_> = accepted.iter().map(|path| files::path_key(path)).collect();
+    for group in &plan.preview.groups {
+        if group.repair.as_ref().is_some_and(|repair| !repair.missing_content.is_empty())
+            && !accepted.contains(&files::path_key(&group.source))
+        {
+            return Err("INGESTION_REPAIR_MISSING_ACKNOWLEDGEMENT".into());
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn execute_ingestion(
     app_handle: tauri::AppHandle,
     plan_id: String,
+    accepted_incomplete_repairs: Option<Vec<String>>,
 ) -> Result<IngestionResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = files::maintenance_lock()?;
@@ -495,6 +646,7 @@ pub async fn execute_ingestion(
             if guard.as_ref().map(|p| &p.preview.plan_id) != Some(&plan_id) {
                 return Err("入库预览已失效，请重新预览".into());
             }
+            validate_repair_acknowledgements(guard.as_ref().unwrap(), accepted_incomplete_repairs.as_deref().unwrap_or_default())?;
             guard.take().unwrap()
         };
         let context = resolve_install_context(&app_handle)?;
@@ -587,6 +739,7 @@ mod tests {
             mode: MigrationMode::Flatten,
             custom_folder: "Favorites/Scenes".into(),
             locale: Some("zh-CN".into()),
+            repair_metadata: false,
         }
     }
 
@@ -613,12 +766,206 @@ mod tests {
                 mode,
                 custom_folder: String::new(),
                 locale: Some("zh-CN".into()),
+                repair_metadata: false,
             },
             &game.0.join("AddonPackages"),
             game.0.join("VAMBoxLibrary/.trash"),
             HashSet::new(),
         )
         .unwrap()
+    }
+
+    fn repairable_var(source: &TestDir, text: &str) -> PathBuf {
+        let path = source.0.join("A.Scene.2.var");
+        let mut archive = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        archive.start_file("meta.json", zip::write::SimpleFileOptions::default()).unwrap();
+        archive.write_all(text.as_bytes()).unwrap();
+        archive.start_file("Saves/scene/demo.json", zip::write::SimpleFileOptions::default()).unwrap();
+        archive.write_all(b"{\"scene\":true}").unwrap();
+        archive.finish().unwrap();
+        path
+    }
+
+    fn repair_plan(source: &TestDir, game: &TestDir) -> IngestionPlan {
+        let mut config = config(source);
+        config.repair_metadata = true;
+        build_plan(&config, &game.0.join("AddonPackages"), game.0.join(".trash"), HashSet::new()).unwrap()
+    }
+
+    #[test]
+    fn metadata_repair_preview_is_opt_in_and_import_keeps_original() {
+        let source = TestDir::new();
+        let game = TestDir::new();
+        let cache = TestDir::new();
+        let incoming = repairable_var(&source, r#"{"contentList":["Saves/scene/demo.json",],"dependencies":{"D.Asset.1":{},},}"#);
+        let bytes = fs::read(&incoming).unwrap();
+        let old = var(&game, "AddonPackages/A.Scene.1.var", 100, "Custom/old.txt");
+        let ordinary = plan(&source, &game);
+        assert!(ordinary.preview.groups.is_empty());
+        assert_eq!(ordinary.preview.repair_issues[0].problem.code, "unchecked");
+        assert!(old.exists());
+        let plan = repair_plan(&source, &game);
+        assert!(plan.preview.repair_checked);
+        assert!(plan.preview.repair_issues.is_empty());
+        let group = &plan.preview.groups[0];
+        let repair = group.repair.as_ref().unwrap();
+        assert_eq!(repair.dependency_count, 1);
+        assert_eq!(repair.content_count, 1);
+        let info = read_ingestion_resource_with_repair(&group.winner, &cache.0, Some(repair)).unwrap();
+        assert_eq!(info.dependencies, vec!["D.Asset.1"]);
+        assert_eq!(fs::read(&incoming).unwrap(), bytes, "preview must not modify the source");
+        let db = Database::new(&cache.0.join("test.db")).unwrap();
+        validate_plan(&plan).unwrap();
+        execute_group(&db, &plan, group, 0).unwrap();
+        assert_eq!(fs::read(&incoming).unwrap(), bytes, "successful repair must retain the original");
+        assert!(!old.exists());
+        let result = var_parser::parse_var_file(Path::new(&group.destination)).unwrap();
+        assert!(result.meta.unwrap().dependencies.contains_key("D.Asset.1"));
+        db.with_conn(|conn| {
+            let size: u64 = conn.query_row("SELECT size_bytes FROM packages WHERE id='A.Scene.2'", [], |r| r.get(0))?;
+            assert_eq!(size, fs::metadata(&group.destination).unwrap().len());
+            Ok(())
+        }).unwrap();
+    }
+
+    #[test]
+    fn metadata_repair_blocks_ambiguous_json_without_retiring_working_packages() {
+        let source = TestDir::new();
+        let game = TestDir::new();
+        let old = var(&game, "AddonPackages/A.Scene.1.var", 100, "Custom/old.txt");
+        for (text, code) in [
+            (r#"{"dependencies":{"D.Asset.1":{"licenseType":"CC BY"},"D.Asset.1":{"licenseType":"CC BY-NC"},},}"#, "dependencyConflict"),
+            (r#"{"dependencies":{"D.Asset.1":{}}},"unknown":{}}}"#, "structure"),
+        ] {
+            repairable_var(&source, text);
+            let plan = repair_plan(&source, &game);
+            assert_eq!(plan.preview.skipped, 1);
+            assert!(plan.preview.groups.is_empty());
+            assert_eq!(plan.preview.repair_issues[0].problem.code, code);
+            assert!(old.exists());
+        }
+    }
+
+    #[test]
+    fn metadata_repair_missing_content_requires_acknowledgement_for_this_source() {
+        let source = TestDir::new();
+        let game = TestDir::new();
+        let data = TestDir::new();
+        let path = repairable_var(&source, r#"{"dependencies":{},"contentList":["missing.vmi",],}"#);
+        let original = fs::read(&path).unwrap();
+        let plan = repair_plan(&source, &game);
+        let group = &plan.preview.groups[0];
+        assert_eq!(group.repair.as_ref().unwrap().missing_content, vec!["missing.vmi"]);
+        assert!(validate_repair_acknowledgements(&plan, &[]).is_err());
+        assert!(validate_repair_acknowledgements(&plan, &["unrelated.var".into()]).is_err());
+        assert!(!Path::new(&group.destination).exists());
+        validate_repair_acknowledgements(&plan, &[group.source.clone()]).unwrap();
+        let db = Database::new(&data.0.join("test.db")).unwrap();
+        execute_group(&db, &plan, group, 0).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), original);
+        assert_eq!(var_parser::parse_var_file(Path::new(&group.destination)).unwrap().meta.unwrap().content_list, vec!["missing.vmi"]);
+    }
+
+    #[test]
+    fn metadata_repair_structural_candidate_imports_all_merged_dependencies() {
+        let source = TestDir::new();
+        let game = TestDir::new();
+        let data = TestDir::new();
+        let path = repairable_var(&source, r#"{"contentList":["Saves/scene/demo.json"],"dependencies":{"A.Asset.1":{"dependencies":{"D.Old.1":{}}}}},"A.Asset.1":{"dependencies":{"D.New.latest":{}}},"B.Asset.2":{}}}"#);
+        let original = fs::read(&path).unwrap();
+        let plan = repair_plan(&source, &game);
+        let group = &plan.preview.groups[0];
+        let repair = group.repair.as_ref().unwrap();
+        assert!(repair.structural);
+        assert_eq!(repair.preserved_dependency_count, 4);
+        assert_eq!(repair.merged_dependency_count, 1);
+        validate_repair_acknowledgements(&plan, &[]).unwrap();
+        let db = Database::new(&data.0.join("test.db")).unwrap();
+        execute_group(&db, &plan, group, 0).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), original);
+        let meta = var_parser::parse_var_file(Path::new(&group.destination)).unwrap().meta.unwrap();
+        assert_eq!(meta.dependencies.len(), 2);
+        assert_eq!(meta.dependencies["A.Asset.1"]["dependencies"].as_object().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn metadata_repair_rollback_restores_installed_copy_and_keeps_source() {
+        let source = TestDir::new();
+        let game = TestDir::new();
+        let data = TestDir::new();
+        let incoming = repairable_var(&source, r#"{"dependencies":{"D.Asset.1":{},},}"#);
+        let original = fs::read(&incoming).unwrap();
+        let old = var(&game, "AddonPackages/A.Scene.2.var", 100, "Custom/old.txt");
+        let old_bytes = fs::read(&old).unwrap();
+        let plan = repair_plan(&source, &game);
+        let db = Database::new(&data.0.join("test.db")).unwrap();
+        db.with_conn(|conn| {
+            conn.execute_batch("CREATE TRIGGER fail_repair BEFORE INSERT ON packages BEGIN SELECT RAISE(ABORT, 'injected failure'); END;")?;
+            Ok(())
+        }).unwrap();
+        assert!(execute_group(&db, &plan, &plan.preview.groups[0], 0).is_err());
+        assert_eq!(fs::read(&incoming).unwrap(), original);
+        assert_eq!(fs::read(&old).unwrap(), old_bytes);
+        db.with_conn(|conn| {
+            assert_eq!(conn.query_row("SELECT count(*) FROM cleanup_trash", [], |r| r.get::<_, i64>(0))?, 0);
+            Ok(())
+        }).unwrap();
+    }
+
+    #[test]
+    fn preview_resource_reads_each_archive_instead_of_the_family_winner() {
+        let source = TestDir::new();
+        let game = TestDir::new();
+        let cache = TestDir::new();
+        let incoming = var(&source, "A.Mixed.2.var", 200, "Saves/scene/new.json");
+        let older = var(&game, "AddonPackages/A.Mixed.1.var", 100, "Custom/Clothing/old.vam");
+        let p = plan(&source, &game);
+        for (path, expected_id, expected_type) in [(&incoming, "A.Mixed.2", "scene"), (&older, "A.Mixed.1", "clothing")] {
+            let file = preview_resource_file(&p, &p.preview.plan_id, &path.to_string_lossy()).unwrap();
+            let resource = read_ingestion_resource(&file, &cache.0).unwrap();
+            assert_eq!(resource.id, expected_id);
+            assert!(resource.resource_types.iter().any(|kind| kind == expected_type));
+            assert_eq!(resource.dependencies, vec!["D.Dependency.latest"]);
+            assert!(resource.thumbnail.is_none());
+            assert!(path.exists());
+        }
+        assert!(preview_resource_file(&p, "expired-plan", &incoming.to_string_lossy()).is_err());
+        let unrelated = var(&source, "B.Unrelated.1.var", 100, "Custom/Hair/one.vam");
+        assert!(preview_resource_file(&p, &p.preview.plan_id, &unrelated.to_string_lossy()).is_err());
+    }
+
+    #[test]
+    fn preview_resource_rejects_changed_files_even_after_metadata_is_cached() {
+        let source = TestDir::new();
+        let game = TestDir::new();
+        let cache = TestDir::new();
+        let incoming = var(&source, "A.Scene.1.var", 100, "Saves/scene/one.json");
+        let p = plan(&source, &game);
+        let snapshot = preview_resource_file(&p, &p.preview.plan_id, &incoming.to_string_lossy()).unwrap();
+        read_ingestion_resource(&snapshot, &cache.0).unwrap();
+        fs::OpenOptions::new().append(true).open(&incoming).unwrap().write_all(b"changed").unwrap();
+        assert!(read_ingestion_resource(&snapshot, &cache.0).is_err());
+    }
+
+    #[test]
+    fn preview_resource_cover_cache_distinguishes_duplicate_file_paths() {
+        let source = TestDir::new();
+        let game = TestDir::new();
+        let cache = TestDir::new();
+        let first = var(&source, "one/A.Scene.1.var", 200, "Saves/scene/cover.jpg");
+        let second = var(&source, "two/A.Scene.1.var", 100, "Saves/scene/cover.jpg");
+        let p = plan(&source, &game);
+        let read = |path: &Path| {
+            let file = preview_resource_file(&p, &p.preview.plan_id, &path.to_string_lossy()).unwrap();
+            read_ingestion_resource(&file, &cache.0).unwrap()
+        };
+        let first_resource = read(&first);
+        let second_resource = read(&second);
+        assert_eq!(first_resource.id, second_resource.id);
+        assert!(first_resource.thumbnail.is_some());
+        assert!(second_resource.thumbnail.is_some());
+        assert_ne!(first_resource.thumbnail, second_resource.thumbnail);
+        assert_eq!(read(&first).thumbnail, first_resource.thumbnail);
     }
 
     #[test]

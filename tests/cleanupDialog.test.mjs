@@ -242,7 +242,7 @@ test('execution reports re-checking, verifying and moving separately', async t =
   assert.match(await progress('moving', 2, 2), /^cleanup\.executing 2 \/ 2$/)
   finish({ id: requestId, created_at: '', expires_at: '', status: 'completed', files: [], errors: [] })
   await settle()
-  assert.match(document.querySelector('dialog').textContent, /cleanup\.status\.completed/)
+  assert.match(document.querySelector('dialog h2').textContent, /cleanup\.resultTitle/)
   assert.equal(document.querySelector('.remove-group'), null)
 })
 test('analysis errors show a recovery message, keep the raw error collapsed and can be retried', async t => {
@@ -342,8 +342,38 @@ test('large-file byte progress stays visible and completed cleanup focuses the n
   assert.equal(document.querySelector('[role="progressbar"]').getAttribute('aria-valuenow'), '50')
   finish(batch); await settle()
   assert.equal(globalThis.__dialogCleanupStore.latestBatch.id, batch.id)
-  buttonIn(document.querySelector('.cleanup-result'), 'cleanup.viewBatch').click(); await settle()
+  const dialog = document.querySelector('.cleanup-preview-modal')
+  assert.equal(dialog.classList.contains('large'), false)
+  assert.equal(dialog.querySelector('.ui-modal-description'), null)
+  assert.match(dialog.querySelector('h2').textContent, /cleanup\.resultTitle/)
+  assert.match(dialog.querySelector('[role="status"]').textContent, /cleanup\.resultSummary/)
+  assert.match(dialog.querySelector('.cleanup-result-hint').textContent, /cleanup\.resultRestoreHint/)
+  assert.equal(dialog.querySelector('.cleanup-result button'), null)
+  const actions = [...dialog.querySelectorAll('footer button')]
+  assert.deepEqual(actions.map(action => action.textContent.trim()), ['cleanup.viewBatch', 'common.close'])
+  assert.ok(actions[0].classList.contains('cleanup-result-link'))
+  actions[0].click(); await settle()
   assert.equal(globalThis.__dialogCleanupStore.focusedBatchId, batch.id)
   assert.equal(globalThis.__cleanupRoute, '/trash')
+  assert.equal(document.querySelector('.cleanup-preview-modal'), null)
+})
+
+test('unfinished cleanup keeps its warning and error details with both result actions available', async t => {
+  const batch = { id: 'repair-batch', status: 'needs_repair', files: [], errors: ['fixture: file is in use'] }
+  await mount(t, ['Author.Root.1'], () => ({ items: [row('Author.Root.1')] }), {
+    execute_resource_cleanup: () => batch,
+  })
+  assert.ok(document.querySelector('.cleanup-preview-modal.large .ui-modal-description'))
+  primary().click(); await settle()
+  const dialog = document.querySelector('.cleanup-preview-modal')
+  assert.equal(dialog.classList.contains('large'), false)
+  assert.match(dialog.querySelector('[role="status"]').textContent, /cleanup\.status\.needs_repair/)
+  assert.equal(dialog.querySelector('.cleanup-result-hint'), null)
+  assert.equal(dialog.querySelector('.cleanup-result-icon.is-completed'), null)
+  const details = dialog.querySelector('.cleanup-result details')
+  assert.equal(details.open, false)
+  assert.match(details.textContent, /fixture: file is in use/)
+  assert.ok(buttonIn(dialog.querySelector('footer'), 'cleanup.viewBatch'))
+  buttonIn(dialog.querySelector('footer'), 'common.close').click(); await settle()
   assert.equal(document.querySelector('.cleanup-preview-modal'), null)
 })

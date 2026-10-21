@@ -647,7 +647,7 @@ fn collect_package_folders(
     Ok(())
 }
 
-fn thumbnail_directory(app: &AppHandle) -> Result<PathBuf, String> {
+pub(super) fn thumbnail_directory(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join(crate::services::preview_cache::DIRECTORY))
 }
 fn package_roots(app: &AppHandle) -> Result<Vec<PathBuf>, String> {
@@ -698,7 +698,7 @@ pub async fn get_package_thumbnails(app: AppHandle, package_ids: Vec<String>, ca
     }).await.map_err(|e| e.to_string())?
 }
 
-fn thumbnail_for_path(var_path: &Path, package_id: &str, directory: &Path) -> Result<Option<String>, String> {
+pub(super) fn thumbnail_for_path(var_path: &Path, package_id: &str, directory: &Path) -> Result<Option<String>, String> {
     crate::services::preview_cache::PreviewCache::new(directory, var_path, &format!("cover:{package_id}"))?.image(|| {
         let mut archive = crate::services::resource_files::open_var_archive(var_path)?;
         let creator = parse_package_creator(package_id);

@@ -7,7 +7,7 @@
       <template #actions>
         <UiButton
           :disabled="sourceBusy || (!sourceFiles.length && !sourceDir.trim()) || !targetDir"
-          @click="handlePreview"
+          @click="handlePreview()"
           variant="primary"
         >
           {{ scanning ? t('ingestion.scanning') : t('ingestion.preview') }}
@@ -174,94 +174,16 @@
       </section>
 
       <p v-if="error" class="error-message" role="alert">{{ error }}</p>
-      <UiModal
-        ref="previewDialog"
-        wide
-        aria-labelledby="ingestion-preview-title"
-        aria-describedby="ingestion-preview-summary"
-        @cancel.prevent="cancelPreview"
-        @close="handlePreviewClose"
-        imperative
-        :show-close="false"
-      >
-        <template v-if="preview">
-          <div class="preview-header">
-            <div>
-              <h3 id="ingestion-preview-title">{{ t('ingestion.previewTitle') }}</h3>
-              <p id="ingestion-preview-summary" class="text-secondary">
-                {{ t('ingestion.summary', { total: preview.total_files, moved: preview.move_count, retired: preview.retire_count, skipped: preview.skipped }) }}
-              </p>
-            </div>
-          </div>
-          <div class="preview-body">
-            <p v-if="!preview.groups.length" class="empty-message">{{ t('ingestion.empty') }}</p>
-            <div v-else class="table-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>{{ t('ingestion.package') }}</th>
-                    <th>{{ t('ingestion.action') }}</th>
-                    <th>{{ t('ingestion.paths') }}</th>
-                    <th>{{ t('ingestion.retired') }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="group in visibleGroups" :key="group.source">
-                    <td class="package-cell" :title="group.package_id">{{ group.package_id }}</td>
-                    <td class="action-cell">
-                      <span class="action-tag" :class="{ incoming: group.incoming }">
-                        {{ t(group.incoming ? 'ingestion.move' : 'ingestion.keep') }}
-                      </span>
-                    </td>
-                    <td class="path-cell">
-                      <div :title="group.source">{{ group.source }}</div>
-                      <div v-if="group.incoming" class="text-secondary" :title="group.destination">
-                        → {{ group.destination }}
-                      </div>
-                    </td>
-                    <td>
-                      <details v-if="group.retired.length">
-                        <summary>
-                          {{ t('ingestion.retiredCount', { count: group.retired.length }) }}
-                        </summary>
-                        <div v-for="file in group.retired" :key="file.path" class="retired-path">
-                          {{ file.path }}
-                        </div>
-                      </details>
-                      <span v-else>—</span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <div v-if="pageCount > 1" class="pagination">
-              <UiButton :disabled="page === 1" @click="page--" variant="secondary">
-                {{ t('common.back') }}
-              </UiButton>
-              <span>{{ page }} / {{ pageCount }}</span>
-              <UiButton :disabled="page === pageCount" @click="page++" variant="secondary">
-                {{ t('common.next') }}
-              </UiButton>
-            </div>
-            <details v-if="preview.warnings.length" class="warnings">
-              <summary>{{ t('ingestion.warnings', { count: preview.warnings.length }) }}</summary>
-              <p v-for="(warning, index) in preview.warnings" :key="index">{{ warning }}</p>
-            </details>
-          </div>
-          <div class="preview-actions">
-            <UiButton autofocus @click="cancelPreview" variant="secondary">
-              {{ t('common.cancel') }}
-            </UiButton>
-            <UiButton
-              :disabled="sourceBusy || consumed || !preview.groups.length"
-              @click="handleExecute"
-              variant="primary"
-            >
-              {{ t('ingestion.execute') }}
-            </UiButton>
-          </div>
-        </template>
-      </UiModal>
+      <IngestionPreviewDialog
+        v-if="preview"
+        :key="preview.plan_id"
+        :preview="preview"
+        :busy="sourceBusy"
+        :consumed="consumed"
+        @close="cancelPreview"
+        @execute="handleExecute"
+        @repair="handlePreview(true)"
+      />
 
       <UiModal
         ref="resultDialog"
@@ -328,6 +250,8 @@
 <script setup lang="ts">
 import PageHeader from '@/components/layout/PageHeader.vue'
 import UiModal from '@/components/ui/UiModal.vue'
+import IngestionPreviewDialog from '@/components/IngestionPreviewDialog.vue'
+import type { IngestionPreview } from '@/types/ingestion'
 import Icon from '@/components/ui/Icon.vue'
 import UiInput from '@/components/ui/UiInput.vue'
 import UiButton from '@/components/ui/UiButton.vue'
@@ -340,24 +264,6 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { useAppStore } from '@/stores/app'
 import { useIngestionStore } from '@/stores/ingestion'
 
-interface IngestionGroup {
-  package_id: string
-  source: string
-  destination: string
-  incoming: boolean
-  retired: { path: string; size: number; modified: string }[]
-}
-interface IngestionPreview {
-  plan_id: string
-  source_dir: string
-  target_dir: string
-  total_files: number
-  move_count: number
-  retire_count: number
-  skipped: number
-  warnings: string[]
-  groups: IngestionGroup[]
-}
 interface IngestionResult {
   plan_id: string
   completed: number
@@ -389,7 +295,6 @@ const sourceBusy = computed(() => busy.value || choosingSource.value)
 const consumed = ref(false)
 const error = ref('')
 const preview = ref<IngestionPreview | null>(null)
-const previewDialog = ref<InstanceType<typeof UiModal> | null>(null)
 const previewOpen = ref(false)
 const progress = ref<IngestionResult | null>(null)
 const result = ref<IngestionResult | null>(null)
@@ -399,9 +304,6 @@ const resultDialog = ref<InstanceType<typeof UiModal> | null>(null)
 const processedGroups = computed(() => (progress.value?.completed || 0) + (progress.value?.failed || 0))
 const progressPercent = computed(() => progress.value?.total ? Math.min(100, Math.round(processedGroups.value / progress.value.total * 100)) : 0)
 const runIncomplete = computed(() => !!error.value || !!status.value && (status.value.failed > 0 || status.value.errors.length > 0 || status.value.completed < status.value.total))
-const page = ref(1)
-const pageCount = computed(() => Math.max(1, Math.ceil((preview.value?.groups.length || 0) / 50)))
-const visibleGroups = computed(() => preview.value?.groups.slice((page.value - 1) * 50, page.value * 50) || [])
 const targetDir = computed(() => appStore.installContext?.realAddonDir || (appStore.vamRootPath ? `${appStore.vamRootPath}/AddonPackages` : ''))
 const rules = [
   { value: 'flatten', label: 'migration.modeFlatten', icon: 'M12 3v12m-5-5 5 5 5-5M4 20h16' },
@@ -413,7 +315,6 @@ const rules = [
 
 watch([sourceDir, sourceFiles, mode, customFolder, targetDir, locale], () => {
   cancelPreview()
-  page.value = 1
   error.value = ''
 })
 watch([sourceBusy, previewOpen], ([isBusy, isPreviewOpen]) => {
@@ -438,14 +339,8 @@ function closeSourceMenu() {
 }
 
 function cancelPreview() {
-  previewDialog.value?.close()
   previewOpen.value = false
   preview.value = null
-  page.value = 1
-}
-
-function handlePreviewClose() {
-  if (!previewDialog.value?.open) cancelPreview()
 }
 
 function handleSourceOutsideClick(event: PointerEvent) {
@@ -518,7 +413,7 @@ async function chooseSource(saveCommon = false) {
   }
 }
 
-async function handlePreview() {
+async function handlePreview(repairMetadata = false) {
   if (sourceBusy.value) return
   scanning.value = true
   cancelPreview()
@@ -527,22 +422,19 @@ async function handlePreview() {
   resultDialog.value?.close()
   error.value = ''
   consumed.value = false
-  page.value = 1
-  const config = { source_dir: sourceDir.value.trim(), source_files: sourceFiles.value.length ? [...sourceFiles.value] : null, mode: mode.value, custom_folder: customFolder.value, locale: locale.value }
+  const config = { source_dir: sourceDir.value.trim(), source_files: sourceFiles.value.length ? [...sourceFiles.value] : null, mode: mode.value, custom_folder: customFolder.value, locale: locale.value, repair_metadata: repairMetadata }
   const target = targetDir.value
   try {
     const response = await invoke<IngestionPreview>('preview_ingestion', { config })
     if (target === targetDir.value && config.locale === locale.value) {
       preview.value = response
-      await nextTick()
-      previewDialog.value?.showModal()
-      previewOpen.value = !!previewDialog.value?.open
+      previewOpen.value = true
     }
   } catch (err) { cancelPreview(); error.value = String(err) }
   finally { scanning.value = false }
 }
 
-async function handleExecute() {
+async function handleExecute(acceptedIncompleteRepairs: string[] = []) {
   if (!preview.value || sourceBusy.value || consumed.value) return
   const planId = preview.value.plan_id
   progress.value = { plan_id: planId, completed: 0, moved: 0, retired: 0, failed: 0, total: preview.value.groups.length, errors: [] }
@@ -558,8 +450,8 @@ async function handleExecute() {
     unlisten = await listen<IngestionResult>('ingestion-progress', event => {
       if (event.payload.plan_id === planId) progress.value = event.payload
     })
-    result.value = await invoke<IngestionResult>('execute_ingestion', { planId })
-  } catch (err) { error.value = String(err) }
+    result.value = await invoke<IngestionResult>('execute_ingestion', { planId, ...(acceptedIncompleteRepairs.length ? { acceptedIncompleteRepairs } : {}) })
+  } catch (err) { error.value = String(err) === 'INGESTION_REPAIR_MISSING_ACKNOWLEDGEMENT' ? t('ingestionRepair.missingAcknowledgement') : String(err) }
   finally {
     unlisten?.()
     executing.value = false
@@ -574,12 +466,6 @@ async function handleExecute() {
   display: flex;
   flex-direction: column;
   min-width: 0;
-}
-.preview-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
 }
 h2 {
   font-size: var(--text-xl);
@@ -821,100 +707,6 @@ input[type='radio'] {
   font-weight: var(--font-normal);
   line-height: 1.8;
 }
-.table-scroll {
-  overflow: auto;
-  max-height: 480px;
-  margin-top: var(--space-4);
-  border: none;
-  border-radius: var(--radius-sm);
-}
-table {
-  width: 100%;
-  min-width: 680px;
-  table-layout: fixed;
-  border-collapse: collapse;
-  font-size: var(--text-sm);
-  text-align: left;
-}
-th,
-td {
-  padding: var(--space-3);
-  border-bottom: 1px solid var(--border-subtle);
-  vertical-align: top;
-}
-th {
-  font-weight: var(--font-medium);
-  color: var(--text-secondary);
-  white-space: nowrap;
-  position: sticky;
-  top: 0;
-  background: var(--bg-surface);
-  z-index: 1;
-}
-th:first-child {
-  width: 24%;
-}
-th:nth-child(2) {
-  width: 100px;
-}
-th:last-child {
-  width: 140px;
-}
-tbody tr:hover {
-  background: var(--bg-subtle);
-}
-.package-cell {
-  font-weight: var(--font-medium);
-}
-.action-cell {
-  white-space: nowrap;
-}
-.action-tag {
-  display: inline-flex;
-  align-items: center;
-  min-height: 22px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-full);
-  color: var(--text-secondary);
-  background: var(--bg-subtle);
-  font-size: var(--text-xs);
-}
-.action-tag.incoming {
-  color: var(--accent-primary-hover);
-  background: var(--accent-muted);
-}
-td {
-  overflow-wrap: anywhere;
-}
-.path-cell {
-  font-size: var(--text-xs);
-  line-height: 1.7;
-  user-select: text;
-}
-.path-cell > div {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.retired-path {
-  margin-top: var(--space-2);
-  max-width: 300px;
-  color: var(--text-secondary);
-}
-summary {
-  cursor: pointer;
-}
-.warnings,
-.pagination,
-.empty-message {
-  margin-top: var(--space-4);
-}
-.pagination {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-3);
-}
 .error-message {
   color: var(--color-error);
   white-space: pre-wrap;
@@ -987,7 +779,6 @@ progress:indeterminate {
 progress:indeterminate::-webkit-progress-bar {
   background: transparent;
 }
-.preview-dialog,
 .result-dialog {
   margin: auto;
   width: min(520px, calc(100vw - 48px));
@@ -1000,48 +791,11 @@ progress:indeterminate::-webkit-progress-bar {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
 }
-.preview-dialog[open],
 .result-dialog[open] {
   animation: result-enter var(--duration-base) var(--ease-out);
 }
-.preview-dialog::backdrop,
 .result-dialog::backdrop {
   background: var(--bg-overlay);
-}
-.preview-dialog {
-  width: min(1040px, calc(100vw - 48px));
-  overflow: hidden;
-}
-.preview-dialog[open] {
-  display: flex;
-  flex-direction: column;
-}
-.preview-header {
-  flex-shrink: 0;
-}
-.preview-header h3 {
-  font-size: var(--text-lg);
-}
-.preview-body {
-  min-height: 0;
-  overflow: auto;
-  margin-top: var(--space-4);
-}
-.preview-body .table-scroll {
-  margin-top: 0;
-  max-height: none;
-}
-.preview-body .empty-message {
-  margin-top: 0;
-}
-.preview-actions {
-  display: flex;
-  flex-shrink: 0;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  margin-top: var(--space-5);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--border-subtle);
 }
 .result-heading {
   display: flex;
@@ -1141,10 +895,6 @@ progress:indeterminate::-webkit-progress-bar {
   }
 }
 @media (max-width: 800px) {
-  .preview-header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
   .target-directory {
     grid-template-columns: 1fr;
     gap: var(--space-1);
@@ -1181,7 +931,6 @@ progress:indeterminate::-webkit-progress-bar {
   }
   .progress-spinner,
   progress:indeterminate,
-  .preview-dialog[open],
   .result-dialog[open] {
     animation: none;
   }

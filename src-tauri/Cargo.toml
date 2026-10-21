@@ -1,6 +1,6 @@
 [package]
 name = "vam-library"
-version = "0.1.3"
+version = "0.1.4"
 description = "VAM Library - Virt-A-Mate Resource Manager"
 authors = ["you"]
 edition = "2021"

@@ -15,6 +15,7 @@ pub mod scanner;
 pub mod scene_browser_index;
 pub mod scene_launch;
 pub mod var_parser;
+pub mod metadata_repair;
 pub(crate) mod package_identity;
 pub mod watcher;
 

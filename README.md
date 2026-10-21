@@ -6,7 +6,7 @@
 
 **Languages / 语言:** [English](#english) · [中文](#中文)
 
-> ⚠️ **Status / 项目状态:** Early development (`v0.1.3`). Features and APIs may change. / 早期开发阶段（`v0.1.3`），功能与接口可能变动。
+> ⚠️ **Status / 项目状态:** Early development (`v0.1.4`). Features and APIs may change. / 早期开发阶段（`v0.1.4`），功能与接口可能变动。
 
 ---
 
@@ -32,6 +32,7 @@ The app uses a Vue 3 frontend talking to a Rust backend via Tauri commands. All 
 - **Deduplication** — Scan for duplicate resources, review duplicate groups, preview cleanup, and execute cleanup safely into an in-app recycle bin.
 - **Migration** — Preview and execute reorganization of resource files (by type / author / scene / custom rules), with rollback of individual or all migrations, and scene dependency collection.
 - **Quick import** — Recursively preview and move `.var` packages from a selected folder into the game's `AddonPackages`. Compare source and installed packages by creator/name, keep the highest numeric version, and break version ties by modification time closest to now (exact ties keep the installed copy). Choose flat, type, creator, scene or a custom relative folder. Duplicates and superseded versions go to the recycle bin; successful groups are indexed immediately. Non-VAR files stay in place. Corrupt winning packages and managed mappings are reported and skipped. Scenes pinned to an older version may require restoring that dependency from the recycle bin.
+- **Repair during import** — Choose **Check and repair** when package metadata cannot be read. The preview supports trailing commas, a leading byte order mark, and a bounded structural repair when a root dependency map closes prematurely and continues with another complete dependency declaration. Duplicate dependencies are merged recursively only when field values do not conflict; full names, versions, dependency relationships, unknown fields and number precision are retained. Review the changed positions and merge counts before importing a repaired copy. The original stays in the source folder, and all archive contents are validated before replacement. Files listed in the metadata but absent from the archive remain listed and are shown as warnings; each affected package needs explicit acknowledgement before import. Conflicting values, missing brackets and other ambiguous structures remain blocked.
 - **Drop VAR files onto the EXE** — Drop one or more `.var` files onto the application executable or its shortcut, including while the app is running. Confirm whether to import, choose the `AddonPackages` root or folders by resource type, then review the import preview before confirming the move. Only the dropped files are selected; neighboring files are untouched. Cancel preserves the originals. Configure the game directory first if prompted.
 - **Online Hub** — Browse the VaM Hub, view package info, check login status, and queue Hub files for download.
 - **Download center** — A background download queue with pause / resume / cancel / retry, completed-item cleanup, configurable download settings, and automatic Hub dependency resolution.
@@ -201,6 +202,7 @@ VAM Library 是一个用于管理本地 Virt-A-Mate 资源库（`.var` 资源包
 - **去重分析** — 扫描重复资源，查看重复组，预览清理方案，并将清理项安全地放入应用回收站。
 - **资源迁移** — 按类型 / 作者 / 场景 / 自定义规则预览并执行文件重组，支持单次或全部迁移回滚，以及场景依赖收集。
 - **快捷入库** — 递归预览所选文件夹内的 `.var` 包并移动到游戏 `AddonPackages`。按作者及包名同时比较来源和已安装文件，保留最高数字版本；同版本保留修改时间最接近当前时间的文件，完全相同时保留已安装文件。支持平铺、按类型、按作者、按场景和自定义相对子目录。重复包与旧版本进入回收站，已完成的资源组立即同步索引，普通文件保留原处。损坏的候选保留包及托管映射会报告并跳过。固定引用旧版本的场景可能需要从回收站恢复对应依赖。
+- **入库时修复** — 包内说明文件无法读取时，在预览中点击“检查并修复”。支持末尾多余逗号、开头编码标记，以及“依赖列表提前结束、后面继续出现完整依赖声明”的特定括号错误。同名依赖逐层合并，保留完整名称、版本、依赖关系、未知字段及数字精度；字段值冲突时停止。核对修改位置和合并数量后，再使用修复副本入库，原包保留在来源目录，替换前完整校验压缩包内容。清单中列出但包内缺失的文件会单独警告，清单不会被删除，用户必须逐包勾选接受该问题后才能继续。缺少括号及其他无法确定结构的问题仍会跳过。
 - **拖拽 VAR 到 EXE 入库** — 将一个或多个 `.var` 文件拖到软件 EXE 或其快捷方式上，软件已运行时也能接收。弹窗询问是否入库，并提供 `AddonPackages` 根目录和按资源类型分类两种选择；查看入库预览后再确认移动。仅选中拖入的文件，不扫描同目录的其他文件；取消保留原文件。未配置游戏目录时可先进入设置。
 - **在线 Hub** — 浏览 VaM Hub、查看包信息、查看登录状态，并将 Hub 文件加入下载队列。
 - **下载中心** — 后台下载队列，支持暂停 / 继续 / 取消 / 重试、清理已完成项、可配置下载设置，以及自动解析 Hub 依赖。

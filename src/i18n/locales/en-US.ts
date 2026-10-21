@@ -1,3 +1,4 @@
+import { ingestionRepairEn } from '../ingestionRepair'
 import { sceneLaunchEn } from '../sceneLaunch'
 import { uiEn } from '../ui'
 import { cleanupEn } from '../cleanup'
@@ -6,6 +7,7 @@ import { prefsEditorEn } from '../prefsEditor'
 import { onlineEn } from '../online'
 import { depCompletionEn } from '../depCompletion'
 export default {
+  ingestionRepair: ingestionRepairEn,
   sceneLaunch: sceneLaunchEn,
   ui: uiEn,
   cleanup: cleanupEn,
@@ -118,6 +120,14 @@ export default {
     "preview": "Preview",
     "scanning": "Checking…",
     "previewTitle": "Review what will be added",
+    sections: { incoming: 'Import:', cleanup: 'Clean up:' },
+    sectionEmpty: { incoming: 'No packages need to be imported.', cleanup: 'No packages need to be cleaned up.' },
+    sectionHelp: { incoming: 'These packages will be added to the game folder.', cleanup: 'Duplicate or older packages will move to the recycle bin. You can restore them if needed.' },
+    sectionTotal: '{count} in total', viewDetails: 'View package details: {name}',
+    resourceLoading: 'Reading package information…', resourceReadFailed: 'Could not read package information', thumbnailFailed: 'The preview image is unavailable',
+    detailCreator: 'Creator', detailVersion: 'Version', detailSize: 'Size', detailContents: 'Files in package',
+    detailSource: 'Current location', detailDestination: 'Location after import', retireAction: 'Move to recycle bin',
+    detailDependencies: 'Dependencies declared by the creator ({count})',
     "summary": "{total} packages: add {moved} · recycle {retired} · skip {skipped}",
     "execute": "Add to game",
     "executing": "Adding, please wait…",

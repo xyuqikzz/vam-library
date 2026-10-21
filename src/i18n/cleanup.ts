@@ -1,6 +1,6 @@
 export const cleanupZh = {
   viewPackageDetails: '查看资源包详情：{name}',
-  usedBy: '使用它的 {count} 个资源包', verifiedBytes: '{current} / {total}', resultSummary: '已移入回收站：{count} 个文件，{size}。', purging: '正在永久删除…',
+  usedBy: '使用它的 {count} 个资源包', verifiedBytes: '{current} / {total}', resultTitle: '清理完成', resultSummary: '已将 {count} 个文件（{size}）移入回收站。', resultRestoreHint: '需要时，可在回收站保留期内恢复。', purging: '正在永久删除…',
   standalone: {
     title: '单资源清理',
     excludeTypes: '排除类型',
@@ -59,7 +59,7 @@ export const cleanupZh = {
 }
 export const cleanupEn = {
   viewPackageDetails: 'View package details: {name}',
-  usedBy: '{count} package uses this | {count} packages use this', verifiedBytes: '{current} / {total}', resultSummary: 'Moved to recycle bin: {count} file, {size}. | Moved to recycle bin: {count} files, {size}.', purging: 'Deleting permanently…',
+  usedBy: '{count} package uses this | {count} packages use this', verifiedBytes: '{current} / {total}', resultTitle: 'Cleanup complete', resultSummary: 'Moved {count} file ({size}) to the recycle bin. | Moved {count} files ({size}) to the recycle bin.', resultRestoreHint: 'You can restore these files from the recycle bin before they expire.', purging: 'Deleting permanently…',
   standalone: {
     title: 'Standalone cleanup',
     excludeTypes: 'Exclude types',
