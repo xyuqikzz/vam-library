@@ -2,12 +2,38 @@
   <div class="trash-view animate-fadeIn b2-page">
     <PageHeader :title="$t('sidebar.trash')" :subtitle="summaryText">
       <template #actions>
-        <UiButton :disabled="isLoading" icon="refresh" @click="refreshAll">
+        <UiButton :disabled="isRefreshing || isBusy" icon="refresh" @click="refreshAll">
           {{ $t('common.refresh') }}
+        </UiButton>
+        <UiButton
+          icon="trash"
+          :disabled="bulkDisabled"
+          :loading="bulkAction === 'delete'"
+          :loading-text="$t('trash.deletingAll')"
+          @click="operateAll('delete')"
+        >
+          {{ $t('trash.deleteAll') }}
+        </UiButton>
+        <UiButton
+          variant="primary"
+          icon="refresh"
+          :disabled="bulkDisabled"
+          :loading="bulkAction === 'restore'"
+          :loading-text="$t('trash.restoringAll')"
+          @click="operateAll('restore')"
+        >
+          {{ $t('trash.restoreAll') }}
         </UiButton>
       </template>
     </PageHeader>
     <div class="b2-page-body">
+      <div v-if="bulkErrors.length" class="bulk-error" role="alert">
+        <p>{{ $t('trash.bulkIncomplete') }}</p>
+        <details>
+          <summary>{{ $t('trash.errorDetails') }}</summary>
+          <ul><li v-for="(message, index) in bulkErrors" :key="index">{{ message }}</li></ul>
+        </details>
+      </div>
       <EmptyState
         v-if="isEmpty"
         :icon="icons.emptyTrash"
@@ -16,7 +42,7 @@
         hide-action
       />
 
-      <CleanupBatchPanel ref="batchPanel" @totals="batchTotals = $event" />
+      <CleanupBatchPanel ref="batchPanel" :disabled="isOperating" @totals="batchTotals = $event" />
 
       <section v-if="trashList.length > 0" class="trash-section">
         <header class="section-head">
@@ -26,7 +52,7 @@
             class="section-action"
             size="sm"
             variant="danger"
-            :disabled="isOperating"
+            :disabled="isBusy"
             @click="confirmEmptyTrash"
           >
             {{ $t('trash.emptyBtn') }}
@@ -60,14 +86,14 @@
                 </td>
                 <td class="col-actions">
                   <div class="action-buttons">
-                    <UiButton size="sm" :disabled="isOperating" @click="handleRestore(item)">
+                    <UiButton size="sm" :disabled="isBusy" @click="handleRestore(item)">
                       {{ $t('trash.restore') }}
                     </UiButton>
                     <UiButton
                       size="sm"
                       variant="ghost"
                       class="delete-forever"
-                      :disabled="isOperating"
+                      :disabled="isBusy"
                       @click="confirmDelete(item)"
                     >
                       {{ $t('trash.deleteForever') }}
@@ -114,13 +140,19 @@ const batchPanel = ref<InstanceType<typeof CleanupBatchPanel> | null>(null)
 const isLoading = ref(false)
 const isOperating = ref(false)
 const loaded = ref(false)
+const loadFailed = ref(false)
+const bulkAction = ref<'restore' | 'delete' | null>(null)
+const bulkErrors = ref<string[]>([])
+const isBusy = computed(() => isOperating.value || !!batchPanel.value?.busy)
+const isRefreshing = computed(() => isLoading.value || !!batchPanel.value?.loading)
+const bulkDisabled = computed(() => !loaded.value || loadFailed.value || batchPanel.value?.loadFailed || isRefreshing.value || isBusy.value || totalCount.value === 0)
 
 const totalCount = computed(() => trashList.value.length + batchTotals.value.count)
 const totalSize = computed(() =>
   trashList.value.reduce((sum, item) => sum + item.size_bytes, batchTotals.value.bytes),
 )
 const isEmpty = computed(
-  () => loaded.value && trashList.value.length === 0 && batchTotals.value.batches === 0,
+  () => loaded.value && !isRefreshing.value && !loadFailed.value && trashList.value.length === 0 && batchTotals.value.batches === 0,
 )
 const summaryText = computed(() =>
   totalCount.value
@@ -138,9 +170,11 @@ onActivated(() => {
 async function loadTrash() {
   if (isLoading.value) return
   isLoading.value = true
+  loadFailed.value = false
   try {
     trashList.value = await invoke<CleanupTrashEntry[]>('list_cleanup_trash')
   } catch (err) {
+    loadFailed.value = true
     notify.error(String(err), t('common.error'))
   } finally {
     isLoading.value = false
@@ -153,7 +187,7 @@ async function refreshAll() {
 }
 
 async function handleRestore(item: CleanupTrashEntry) {
-  if (isOperating.value) return
+  if (isBusy.value) return
   isOperating.value = true
   try {
     await invoke('restore_cleanup_trash_item', { trashId: item.id })
@@ -193,7 +227,7 @@ async function confirmEmptyTrash() {
 }
 
 async function run(action: () => Promise<void>) {
-  if (isOperating.value) return
+  if (isBusy.value) return
   isOperating.value = true
   try {
     await action()
@@ -202,6 +236,46 @@ async function run(action: () => Promise<void>) {
   } finally {
     // A failed batch may have removed other files successfully.
     await loadTrash()
+    isOperating.value = false
+  }
+}
+
+async function operateAll(action: 'restore' | 'delete') {
+  if (bulkDisabled.value || !batchPanel.value) return
+  const panel = batchPanel.value
+  // Confirm a fixed selection so new arrivals cannot be deleted without review.
+  const selection = panel.bulkSelection()
+  const items = [...trashList.value]
+  isOperating.value = true
+  try {
+    const ok = await confirm({
+      title: t(action === 'restore' ? 'trash.restoreAll' : 'trash.deleteAll'),
+      message: t(action === 'restore' ? 'trash.restoreAllConfirm' : 'trash.deleteAllConfirm', {
+        count: totalCount.value,
+      }),
+      confirmText: t(action === 'restore' ? 'trash.restoreAll' : 'trash.deleteForever'),
+      danger: action === 'delete',
+    })
+    if (!ok) return
+    bulkAction.value = action
+    bulkErrors.value = []
+    bulkErrors.value.push(...await panel.operateAll(action, selection))
+    for (const item of items) {
+      try {
+        await invoke(action === 'restore' ? 'restore_cleanup_trash_item' : 'delete_cleanup_trash_item', {
+          trashId: item.id,
+        })
+      } catch (err) {
+        bulkErrors.value.push(`${fileName(item.original_path)}: ${String(err)}`)
+      }
+    }
+    if (!bulkErrors.value.length)
+      notify.success(t(action === 'restore' ? 'trash.restoreAllSuccess' : 'trash.deleteAllSuccess'))
+  } catch (err) {
+    bulkErrors.value.push(String(err))
+  } finally {
+    if (bulkAction.value) await refreshAll()
+    bulkAction.value = null
     isOperating.value = false
   }
 }
@@ -231,6 +305,14 @@ const icons = {
   flex-direction: column;
   min-height: 0;
   min-width: 0;
+}
+
+.bulk-error {
+  padding: var(--space-panel);
+  border-radius: var(--radius-lg);
+  background: var(--color-error-bg);
+  color: var(--color-error);
+  overflow-wrap: anywhere;
 }
 
 .trash-section {

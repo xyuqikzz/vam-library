@@ -1,3 +1,4 @@
+import { trashEn } from '../trash'
 import { ingestionRepairEn } from '../ingestionRepair'
 import { sceneLaunchEn } from '../sceneLaunch'
 import { uiEn } from '../ui'
@@ -628,6 +629,7 @@ export default {
 
   // ── Recycle Bin ────────────────────────────────────────────────
   trash: {
+    ...trashEn,
     title: 'Recycle Bin',
     statsTotal: 'Items in Trash',
     statsTotalSub: 'Total deleted files currently in trash',

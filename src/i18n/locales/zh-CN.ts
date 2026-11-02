@@ -1,3 +1,4 @@
+import { trashZh } from '../trash'
 import { ingestionRepairZh } from '../ingestionRepair'
 import { sceneLaunchZh } from '../sceneLaunch'
 import { uiZh } from '../ui'
@@ -628,6 +629,7 @@ export default {
 
   // ── Recycle Bin ────────────────────────────────────────────────
   trash: {
+    ...trashZh,
     title: '回收站',
     statsTotal: '回收站项目',
     statsTotalSub: '当前在回收站的文件数',

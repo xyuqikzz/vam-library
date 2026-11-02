@@ -72,7 +72,7 @@
           <div class="batch-actions">
             <UiButton
               size="sm"
-              :disabled="busy || batch.status === 'purged' || batch.status === 'restored'"
+              :disabled="blocked || batch.status === 'purged' || batch.status === 'restored'"
               @click="operate('restore_resource_cleanup_batch', batch)"
             >
               {{ t('cleanup.restore') }}
@@ -80,7 +80,7 @@
             <UiButton
               size="sm"
               variant="ghost"
-              :disabled="busy || batch.status === 'purged'"
+              :disabled="blocked || batch.status === 'purged'"
               @click="operate('extend_resource_cleanup_batch', batch)"
             >
               {{ t('cleanup.extend') }}
@@ -88,7 +88,7 @@
             <UiButton
               size="sm"
               variant="danger"
-              :disabled="busy || !['completed', 'purging'].includes(batch.status)"
+              :disabled="blocked || !['completed', 'purging'].includes(batch.status)"
               @click="purge(batch)"
             >
               {{ t('cleanup.purge') }}
@@ -117,6 +117,7 @@ import type { CleanupBatch, CleanupProgress } from '@/types/cleanup'
 const app = useAppStore(),
   cleanup = useCleanupStore(),
   library = useLocalLibraryStore()
+const props = defineProps<{ disabled?: boolean }>()
 const confirm = useConfirm()
 const emit = defineEmits<{ totals: [value: { count: number; bytes: number; batches: number }] }>()
 const { t, locale } = useI18n()
@@ -130,7 +131,7 @@ function expanded(event: Event, id: string) {
   expandedIds.value = next
 }
 const totals = computed(() => {
-  const files = batches.value.flatMap((b) => b.files.filter((f) => f.status === 'trashed'))
+  const files = batches.value.flatMap((b) => b.files.filter((f) => !['restored', 'purged'].includes(f.status)))
   return {
     count: files.length,
     bytes: files.reduce((sum, f) => sum + f.original.size, 0),
@@ -141,6 +142,8 @@ watch(totals, (value) => emit('totals', value), { immediate: true })
 const loading = ref(false),
   busy = ref(false),
   error = ref('')
+const loadFailed = ref(false)
+const blocked = computed(() => props.disabled || loading.value || busy.value)
 let epoch = 0
 const section = ref<HTMLElement | null>(null)
 const activeBatchId = ref('')
@@ -187,6 +190,7 @@ function statusTone(status: string) {
 async function load() {
   const token = ++epoch
   error.value = ''
+  loadFailed.value = false
   if (!app.vamRootPath) {
     batches.value = []
     return
@@ -201,31 +205,39 @@ async function load() {
       await focusBatch()
     }
   } catch (e) {
-    if (token === epoch) error.value = String(e)
+    if (token === epoch) {
+      loadFailed.value = true
+      error.value = String(e)
+    }
   } finally {
     if (token === epoch) loading.value = false
   }
 }
+async function performOperation(command: string, batch: CleanupBatch, root: string) {
+  if (command === 'delete_resource_cleanup_batch') activeBatchId.value = batch.id
+  progress.value = null
+  const result = await invoke<CleanupBatch>(command, {
+    vamRoot: root, batchId: batch.id, days: 30,
+  })
+  if (root === app.vamRootPath) {
+    epoch++
+    loading.value = false
+    batches.value = batches.value.map((b) => (b.id === result.id ? result : b))
+    if (cleanup.latestBatch?.id === result.id) cleanup.recordBatch(result)
+  }
+  return result
+}
+
 async function operate(command: string, batch: CleanupBatch) {
-  if (busy.value) return
+  if (blocked.value || !app.vamRootPath) return
   busy.value = true
   error.value = ''
   const root = app.vamRootPath
-  if (command === 'delete_resource_cleanup_batch') activeBatchId.value = batch.id
-  progress.value = null
   try {
-    const result = await invoke<CleanupBatch>(command, {
-      vamRoot: app.vamRootPath,
-      batchId: batch.id,
-      days: 30,
-    })
+    const result = await performOperation(command, batch, root)
     if (root === app.vamRootPath) {
-      epoch++
-      loading.value = false
       if (result.errors.length)
         error.value = `${t('cleanup.restoreConflict')} ${result.errors.join('; ')}`
-      batches.value = batches.value.map((b) => (b.id === result.id ? result : b))
-      if (cleanup.latestBatch?.id === result.id) cleanup.recordBatch(result)
       if (command === 'restore_resource_cleanup_batch')
         await Promise.all([cleanup.load(), library.refreshAll('refreshing')])
     }
@@ -240,6 +252,53 @@ async function operate(command: string, batch: CleanupBatch) {
     busy.value = false
   }
 }
+function bulkSelection() {
+  return {
+    root: app.vamRootPath,
+    batches: batches.value.filter(batch =>
+      !['restored', 'purged', 'rolled_back'].includes(batch.status) && remaining(batch).length > 0),
+  }
+}
+
+async function operateAll(action: 'restore' | 'delete', selection: ReturnType<typeof bulkSelection>) {
+  const errors: string[] = []
+  if (!selection.batches.length) return errors
+  if (busy.value) throw new Error(t('common.processing'))
+  busy.value = true
+  error.value = ''
+  const { root } = selection
+  try {
+    for (const batch of selection.batches) {
+      if (!root || root !== app.vamRootPath) {
+        errors.push(t('trash.directoryChanged'))
+        break
+      }
+      try {
+        const result = await performOperation(
+          action === 'restore' ? 'restore_resource_cleanup_batch' : 'delete_resource_cleanup_batch',
+          batch, root,
+        )
+        errors.push(...result.errors.map(message => `${date(batch.created_at)}: ${message}`))
+      } catch (e) {
+        errors.push(`${date(batch.created_at)}: ${String(e)}`)
+      } finally {
+        activeBatchId.value = ''
+        progress.value = null
+      }
+    }
+    if (action === 'restore' && root === app.vamRootPath) {
+      try {
+        await Promise.all([cleanup.load(), library.refreshAll('refreshing')])
+      } catch (e) {
+        errors.push(String(e))
+      }
+    }
+  } finally {
+    busy.value = false
+  }
+  return errors
+}
+
 async function purge(batch: CleanupBatch) {
   const ok = await confirm({
     title: t('cleanup.purge'),
@@ -262,7 +321,7 @@ onMounted(() => {
   }).then(stop => { if (disposed) stop(); else unlisten = stop }).catch(() => { /* Deletion remains available without progress events. */ })
 })
 onUnmounted(() => { disposed = true; epoch++; unlisten?.() })
-defineExpose({ load })
+defineExpose({ load, loading, loadFailed, busy, bulkSelection, operateAll })
 </script>
 <style scoped>
 .batch-section {
