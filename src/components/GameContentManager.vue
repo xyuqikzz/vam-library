@@ -182,6 +182,17 @@ function onFavoriteChange(source: GameContentRef, favorite: boolean) {
   if (item) item.favorite = favorite
   void refresh()
 }
+function onSceneNameChange(source: GameContentRef, alias: string | null) {
+  const item = items.value.find(item => item.source.packageId === source.packageId && item.source.path === source.path)
+  if (item) item.alias = alias
+  if (selected.value && selected.value.source.packageId === source.packageId && selected.value.source.path === source.path) {
+    selected.value = { ...selected.value, alias }
+    if (selectedResource.value && !source.packageId) {
+      selectedResource.value = { ...selectedResource.value, name: alias || selected.value.name }
+    }
+  }
+  void refresh()
+}
 async function mutate(work: (root: string) => Promise<void>) {
   if (busy.value || !app.vamRootPath) return
   const root = app.vamRootPath
@@ -394,7 +405,8 @@ onBeforeUnmount(() => { active = false; cancelCopy(); ++listEpoch; ++detailEpoch
       <PackageDetails ref="packageDetails" :show-quick-delete="!!selected?.source.packageId && selected.available" @package-deleted="closeDetail(); refresh(true)" v-if="isScene && selected && selectedResource" :key="selected.key"
         :item="selectedResource" :scene="selected" :image="images[selected.key]" :load-error="detailError" :loading="detailLoading" :vam-root="app.vamRootPath"
         v-model:expanded="sceneExpanded" @busy-change="sceneBusy = $event" @close="closeDetail"
-        @favorite-change="onFavoriteChange" />
+        @favorite-change="onFavoriteChange"
+        @scene-name-change="onSceneNameChange" />
       <UiDetailModal v-if="selected && !isScene" class="preset-detail-modal"
         :label="selected.alias || selected.name" :fallback-image="detail?.image || images[selected.key]"
         :content-key="selected.key" :close-label="t('gameContent.close')" :busy="busy" @close="closeDetail">

@@ -664,7 +664,13 @@ pub async fn save_cleanup_policy(
         }
         None => cleanup::save_policy(&db, retention_days, auto_purge)?,
     }
-    cleanup::policy(&db)
+    let policy = cleanup::policy(&db)?;
+    db.sync_cleanup_policy_to_legacy(
+        policy.retention_days,
+        policy.auto_purge,
+        policy.background_index,
+    );
+    Ok(policy)
 }
 
 pub fn startup_maintenance(app: tauri::AppHandle) {

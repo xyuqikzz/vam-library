@@ -7,6 +7,7 @@ export interface GameContentRef { packageId: string | null; path: string }
 export interface SceneDetailContext {
   key: string
   name: string
+  alias?: string | null
   source: GameContentRef
   favorite: boolean
   available: boolean

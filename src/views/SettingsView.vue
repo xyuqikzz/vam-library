@@ -156,45 +156,47 @@
           </div>
         </div>
 
-        <div class="setting-divider" />
+        <template v-if="showLegacyManagedSettings">
+          <div class="setting-divider" />
 
-        <div class="setting-row">
-          <div class="setting-info">
-            <h4 class="setting-label">{{ $t('settings.downloadTargetPolicy') }}</h4>
-            <p class="setting-description">{{ $t('settings.downloadTargetPolicyDesc') }}</p>
+          <div class="setting-row">
+            <div class="setting-info">
+              <h4 class="setting-label">{{ $t('settings.downloadTargetPolicy') }}</h4>
+              <p class="setting-description">{{ $t('settings.downloadTargetPolicyDesc') }}</p>
+            </div>
+            <div class="setting-control">
+              <select
+                v-model="downloadTargetPolicy"
+                class="setting-select"
+                @change="saveDownloadSettings"
+              >
+                <option value="auto">{{ $t('settings.policyAuto') }}</option>
+                <option value="real_addon">{{ $t('settings.policyRealAddon') }}</option>
+                <option value="managed_library">{{ $t('settings.policyManagedLibrary') }}</option>
+              </select>
+            </div>
           </div>
-          <div class="setting-control">
-            <select
-              v-model="downloadTargetPolicy"
-              class="setting-select"
-              @change="saveDownloadSettings"
-            >
-              <option value="auto">{{ $t('settings.policyAuto') }}</option>
-              <option value="real_addon">{{ $t('settings.policyRealAddon') }}</option>
-              <option value="managed_library">{{ $t('settings.policyManagedLibrary') }}</option>
-            </select>
-          </div>
-        </div>
 
-        <div class="setting-divider" />
+          <div class="setting-divider" />
 
-        <div class="setting-row">
-          <div class="setting-info">
-            <h4 class="setting-label">{{ $t('settings.downloadAfterAction') }}</h4>
-            <p class="setting-description">{{ $t('settings.downloadAfterActionDesc') }}</p>
+          <div class="setting-row">
+            <div class="setting-info">
+              <h4 class="setting-label">{{ $t('settings.downloadAfterAction') }}</h4>
+              <p class="setting-description">{{ $t('settings.downloadAfterActionDesc') }}</p>
+            </div>
+            <div class="setting-control">
+              <select
+                v-model="downloadAfterAction"
+                class="setting-select"
+                @change="saveDownloadSettings"
+              >
+                <option value="library_only">{{ $t('settings.afterLibraryOnly') }}</option>
+                <option value="add_to_active_plan">{{ $t('settings.afterAddToActivePlan') }}</option>
+                <option value="add_and_apply">{{ $t('settings.afterAddAndApply') }}</option>
+              </select>
+            </div>
           </div>
-          <div class="setting-control">
-            <select
-              v-model="downloadAfterAction"
-              class="setting-select"
-              @change="saveDownloadSettings"
-            >
-              <option value="library_only">{{ $t('settings.afterLibraryOnly') }}</option>
-              <option value="add_to_active_plan">{{ $t('settings.afterAddToActivePlan') }}</option>
-              <option value="add_and_apply">{{ $t('settings.afterAddAndApply') }}</option>
-            </select>
-          </div>
-        </div>
+        </template>
 
         <div class="setting-divider" />
 
@@ -212,8 +214,8 @@
         <div class="setting-row">
           <div class="setting-info">
             <h4 class="setting-label">{{ $t('settings.hubCookie') }}</h4>
-            <p class="setting-description">
-              {{ hubLoggedIn ? $t('settings.hubLoggedIn') : $t('settings.hubNotLoggedIn') }}
+            <p class="setting-description" :class="hubStatusTone">
+              {{ hubStatusText }}
             </p>
           </div>
         </div>
@@ -224,10 +226,19 @@
           multiline
         />
         <div class="hub-actions">
-          <UiButton @click="saveHubCookie" variant="secondary">
+          <UiButton :disabled="isVerifyingHub" @click="saveHubCookie" variant="secondary">
             {{ $t('settings.saveHubCookie') }}
           </UiButton>
-          <UiButton @click="clearHubCookie" variant="secondary">
+          <UiButton
+            :loading="isVerifyingHub"
+            :loading-text="$t('settings.hubVerifying')"
+            :disabled="!canVerifyHub"
+            @click="verifyHubCookie"
+            variant="secondary"
+          >
+            {{ $t('settings.hubVerifyBtn') }}
+          </UiButton>
+          <UiButton :disabled="isVerifyingHub" @click="clearHubCookie" variant="secondary">
             {{ $t('settings.clearHubCookie') }}
           </UiButton>
         </div>
@@ -290,7 +301,11 @@
         </div>
       </GlassPanel>
 
-      <GlassPanel :title="$t('settings.resourceManagement')">
+      <GlassPanel v-if="showLegacyManagedSettings" :title="$t('settings.resourceManagement')">
+        <p class="legacy-managed-notice">{{ $t('settings.managedLegacyNotice') }}</p>
+
+        <div class="setting-divider" />
+
         <div class="setting-row">
           <div class="setting-info">
             <h4 class="setting-label">{{ $t('settings.managedMode') }}</h4>
@@ -313,6 +328,11 @@
             <p class="setting-description">
               {{ installContext?.managedLibraryDir || $t('settings.notConfigured') }}
             </p>
+          </div>
+          <div class="setting-control">
+            <UiButton variant="secondary" @click="goToMigration">
+              {{ $t('settings.managedRestoreAction') }}
+            </UiButton>
           </div>
         </div>
       </GlassPanel>
@@ -462,6 +482,7 @@ import UiSwitch from '@/components/ui/UiSwitch.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import Icon from '@/components/ui/Icon.vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useAppStore } from '@/stores/app'
@@ -474,6 +495,7 @@ import type { CleanupPolicy } from '@/types/cleanup'
 import packageInfo from '../../package.json'
 
 const { t } = useI18n()
+const router = useRouter()
 const appStore = useAppStore()
 const localLibraryStore = useLocalLibraryStore()
 const {
@@ -489,7 +511,13 @@ const {
   activeInstanceId,
   hubAuthCookie,
   hubLoggedIn,
+  hubLoginCheck,
 } = storeToRefs(appStore)
+
+const showLegacyManagedSettings = computed(() => Boolean(installContext.value?.isManaged || managedEnabled.value))
+function goToMigration() {
+  void router.push('/migration')
+}
 
 const notify = useNotification()
 const appVersion = packageInfo.version
@@ -574,6 +602,31 @@ async function handleClearLocalData() {
 
 const newInstanceName = ref('')
 const hubCookieDraft = ref(hubAuthCookie.value || '')
+const isVerifyingHub = ref(false)
+const hubVerifyError = ref('')
+const canVerifyHub = computed(() => !isVerifyingHub.value && Boolean(hubCookieDraft.value.trim() || hubAuthCookie.value))
+const hubStatusText = computed(() => {
+  if (hubVerifyError.value) return t('settings.hubVerifyFailed', { error: hubVerifyError.value })
+  const check = hubLoginCheck.value
+  if (check) {
+    if (check.status === 'valid') {
+      return check.username
+        ? t('settings.hubVerifiedValidUser', { username: check.username })
+        : t('settings.hubVerifiedValid')
+    }
+    if (check.status === 'invalid') return t('settings.hubVerifiedInvalid')
+    return t('settings.hubNotLoggedIn')
+  }
+  if (!hubAuthCookie.value) return t('settings.hubNotLoggedIn')
+  return hubLoggedIn.value ? t('settings.hubLoggedIn') : t('settings.hubVerifiedInvalid')
+})
+const hubStatusTone = computed(() => {
+  if (hubVerifyError.value) return 'is-error'
+  const check = hubLoginCheck.value
+  if (check?.status === 'valid') return 'is-success'
+  if (check?.status === 'invalid' || (hubAuthCookie.value && !hubLoggedIn.value)) return 'is-error'
+  return ''
+})
 
 function normalizeInstancePath(path: string) {
   return path.trim().replace(/[\\/]+/g, '\\').replace(/\\+$/g, '').toLowerCase()
@@ -669,10 +722,31 @@ async function switchInstance(id: string) {
 }
 
 async function saveHubCookie() {
-  await saveWithFeedback(() => appStore.saveHubCookie(hubCookieDraft.value))
+  hubVerifyError.value = ''
+  const saved = await saveWithFeedback(() => appStore.saveHubCookie(hubCookieDraft.value))
+  if (saved && hubCookieDraft.value.trim()) {
+    await verifyHubCookie()
+  }
+}
+
+async function verifyHubCookie() {
+  if (isVerifyingHub.value) return
+  const draft = hubCookieDraft.value.trim()
+  const saved = (hubAuthCookie.value || '').trim()
+  isVerifyingHub.value = true
+  hubVerifyError.value = ''
+  try {
+    // Pass undefined when verifying the saved cookie so backend persists the verified status.
+    await appStore.verifyHubLogin(draft && draft !== saved ? draft : undefined)
+  } catch (error) {
+    hubVerifyError.value = String(error)
+  } finally {
+    isVerifyingHub.value = false
+  }
 }
 
 async function clearHubCookie() {
+  hubVerifyError.value = ''
   if (await saveWithFeedback(() => appStore.saveHubCookie(null))) hubCookieDraft.value = ''
 }
 
@@ -993,8 +1067,27 @@ async function handleExportPackages() {
 
 .hub-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-item);
   margin-top: var(--space-3);
+}
+
+.setting-description.is-success {
+  color: var(--color-success);
+}
+
+.setting-description.is-error {
+  color: var(--color-error);
+}
+
+.legacy-managed-notice {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
 }
 
 

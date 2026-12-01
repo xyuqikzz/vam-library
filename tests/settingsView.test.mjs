@@ -1,0 +1,159 @@
+import { componentLoader } from './helpers/vue.mjs'
+import assert from 'node:assert/strict'
+import { after, test } from 'node:test'
+import { setImmediate } from 'node:timers/promises'
+import { JSDOM } from 'jsdom'
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
+import { compileModule, moduleUrl } from './helpers/typescript.mjs'
+
+const dom = new JSDOM('<div id="app"></div>', { url: 'http://localhost', pretendToBeVisual: true })
+for (const key of ['window', 'document', 'Element', 'HTMLElement', 'SVGElement', 'Node']) {
+  globalThis[key] = key === 'window' ? dom.window : dom.window[key]
+}
+globalThis.localStorage = dom.window.localStorage
+globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window)
+const { createApp, h, nextTick } = await import('vue')
+const { createPinia, disposePinia } = await import('pinia')
+after(() => {
+  dom.window.close()
+  for (const key of ['window', 'document', 'Element', 'HTMLElement', 'SVGElement', 'Node', 'localStorage', 'requestAnimationFrame']) {
+    delete globalThis[key]
+  }
+})
+
+const pushedRoutes = []
+const emptyStub = moduleUrl('export default { render: () => null }')
+const eventsUrl = await compileModule(new URL('../src/utils/eventListeners.ts', import.meta.url))
+const cacheUrl = await compileModule(new URL('../src/utils/resourceCache.ts', import.meta.url))
+const appStoreUrl = await compileModule(new URL('../src/stores/app.ts', import.meta.url), {
+  '@/utils/eventListeners': eventsUrl,
+  '@/utils/resourceCache': cacheUrl,
+  '../i18n': moduleUrl('export default { global: { locale: { value: "zh-CN" }, t: key => key } }'),
+})
+const { useAppStore } = await import(appStoreUrl)
+const loadComponent = componentLoader({
+  '@/stores/app': appStoreUrl,
+  '@/stores/localLibrary': moduleUrl('export const useLocalLibraryStore = () => ({ resetState() {}, refreshAll: async () => {} })'),
+  '@/components/SceneBrowserModPanel.vue': emptyStub,
+  '@/composables/useNotification': moduleUrl('export const useNotification = () => ({ error() {}, success() {}, warning() {}, info() {} })'),
+  'vue-i18n': moduleUrl('export const useI18n = () => ({ t: (key, params) => params ? `${key}:${JSON.stringify(params)}` : key })'),
+  'vue-router': moduleUrl('export const useRouter = () => ({ push: path => globalThis.__settingsPushedRoutes.push(path) })'),
+  '../../package.json': moduleUrl('export default { version: "0.1.4" }'),
+})
+const { default: SettingsView } = await import(loadComponent('src/views/SettingsView.vue'))
+
+function mountSettings(t, setupStore, ipcHandler) {
+  pushedRoutes.length = 0
+  globalThis.__settingsPushedRoutes = pushedRoutes
+  const pinia = createPinia()
+  const appStore = useAppStore(pinia)
+  setupStore(appStore)
+  mockIPC((command, args) => {
+    if (command === 'get_cleanup_policy') return { retention_days: 30, auto_purge: false, background_index: true }
+    return ipcHandler(command, args)
+  })
+  const app = createApp({ render: () => h(SettingsView) })
+  app.use(pinia)
+  app.config.globalProperties.$t = (key, params) => (params ? `${key}:${JSON.stringify(params)}` : key)
+  app.mount('#app')
+  t.after(() => {
+    app.unmount()
+    disposePinia(pinia)
+    clearMocks()
+    delete globalThis.__settingsPushedRoutes
+  })
+  return { appStore }
+}
+
+const settle = async () => { await nextTick(); await setImmediate(); await nextTick() }
+
+test('SettingsView hides deprecated managed-mode controls when standard AddonPackages mode is active', async t => {
+  mountSettings(t, store => {
+    store.vamRootPath = 'C:/VaM'
+    store.managedEnabled = false
+    store.installContext = {
+      vamRoot: 'C:/VaM',
+      realAddonDir: 'C:/VaM/AddonPackages',
+      managedLibraryDir: 'C:/VaM/VAMBoxLibrary/AddonPackages',
+      downloadTempDir: 'C:/VaM/AddonPackages/.VAMBoxLibrary-downloads',
+      manifestPath: '',
+      managedStatePath: '',
+      isManaged: false,
+      activeOnDemandPlanId: null,
+      downloadTargetDir: 'C:/VaM/AddonPackages',
+      downloadTargetPolicy: 'auto',
+      downloadAfterAction: 'library_only',
+      modeLabel: 'real_addon',
+    }
+  }, command => { throw new Error(`Unexpected command: ${command}`) })
+  await settle()
+
+  const text = document.body.textContent
+  assert.equal(text.includes('settings.resourceManagement'), false)
+  assert.equal(text.includes('settings.downloadTargetPolicy'), false)
+  assert.equal(text.includes('settings.downloadAfterAction'), false)
+  assert.ok(text.includes('C:/VaM/AddonPackages'))
+})
+
+test('SettingsView preserves legacy managed-mode recovery guidance when an existing folder is managed', async t => {
+  mountSettings(t, store => {
+    store.vamRootPath = 'C:/VaM'
+    store.managedEnabled = true
+    store.installContext = {
+      vamRoot: 'C:/VaM',
+      realAddonDir: 'C:/VaM/AddonPackages',
+      managedLibraryDir: 'C:/VaM/VAMBoxLibrary/AddonPackages',
+      downloadTempDir: 'C:/VaM/VAMBoxLibrary/.downloads',
+      manifestPath: '',
+      managedStatePath: '',
+      isManaged: true,
+      activeOnDemandPlanId: null,
+      downloadTargetDir: 'C:/VaM/VAMBoxLibrary/AddonPackages',
+      downloadTargetPolicy: 'managed_library',
+      downloadAfterAction: 'library_only',
+      modeLabel: 'managed_library',
+    }
+  }, command => { throw new Error(`Unexpected command: ${command}`) })
+  await settle()
+
+  const text = document.body.textContent
+  assert.ok(text.includes('settings.resourceManagement'))
+  assert.ok(text.includes('settings.managedLegacyNotice'))
+  const restoreBtn = [...document.querySelectorAll('button')].find(btn => btn.textContent.includes('settings.managedRestoreAction'))
+  assert.ok(restoreBtn)
+  restoreBtn.click()
+  await settle()
+  assert.deepEqual(pushedRoutes, ['/migration'])
+})
+
+test('SettingsView verifies saved Hub cookies online and shows valid, expired and error outcomes', async t => {
+  let mode = 'valid'
+  mountSettings(t, store => {
+    store.hubAuthCookie = 'xf_user=saved'
+    store.hubLoggedIn = true
+  }, (command, args) => {
+    if (command === 'verify_hub_login_status') {
+      assert.equal(args?.cookie, undefined)
+      if (mode === 'valid') return { hasCookie: true, loggedIn: true, status: 'valid', username: 'CreatorOne', detail: null }
+      if (mode === 'invalid') return { hasCookie: true, loggedIn: false, status: 'invalid', username: null, detail: 'HTTP 403' }
+      throw new Error('offline')
+    }
+    throw new Error(`Unexpected command: ${command}`)
+  })
+  await settle()
+
+  const verifyBtn = () => [...document.querySelectorAll('button')].find(btn => btn.textContent.includes('settings.hubVerifyBtn'))
+  verifyBtn().click()
+  await settle()
+  assert.ok(document.body.textContent.includes('settings.hubVerifiedValidUser:{"username":"CreatorOne"}'))
+
+  mode = 'invalid'
+  verifyBtn().click()
+  await settle()
+  assert.ok(document.body.textContent.includes('settings.hubVerifiedInvalid'))
+
+  mode = 'error'
+  verifyBtn().click()
+  await settle()
+  assert.ok(document.body.textContent.includes('settings.hubVerifyFailed:{"error":"Error: offline"}'))
+})

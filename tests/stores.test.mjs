@@ -11,7 +11,8 @@ const eventsUrl = await compileModule(new URL('../src/utils/eventListeners.ts', 
 const imports = { '@/utils/eventListeners': eventsUrl, '@/utils/resourceCache': await compileModule(new URL('../src/utils/resourceCache.ts', import.meta.url)) }
 const { useDownloadStore } = await import(await compileModule(new URL('../src/stores/download.ts', import.meta.url), imports))
 const { useAppStore } = await import(await compileModule(new URL('../src/stores/app.ts', import.meta.url), {
-  ...imports, '../i18n': moduleUrl('export default { global: { locale: { value: "zh-CN" } } }'),
+  ...imports,
+  '../i18n': moduleUrl('export default { global: { locale: { value: "en-US" }, t: (key, params) => `${key}:${params?.index ?? ""}` } }'),
 }))
 
 function deferred() { let resolve; const promise = new Promise(r => { resolve = r }); return { promise, resolve } }
@@ -150,4 +151,38 @@ test('a previous scan timer cannot clear progress of the next scan', async t => 
   assert.equal(store.scanProgress.current_file, 'current.var')
   pending.resolve({})
   await scan
+})
+
+test('first vam root creates localized default instance name instead of hardcoded Chinese', async t => {
+  let savedSettings = null
+  const store = useAppStore(setup(t, (command, args) => {
+    if (command === 'save_settings') { savedSettings = args.settings; return }
+    if (command === 'set_download_settings') return
+    if (command === 'get_install_context') return null
+    throw new Error(`Unexpected command: ${command}`)
+  }))
+  await store.setVamRoot('D:/VaM')
+  assert.equal(store.vamInstances.length, 1)
+  assert.equal(store.vamInstances[0].name, 'settings.defaultInstanceName:1')
+  assert.equal(savedSettings.vam_instances[0].name, 'settings.defaultInstanceName:1')
+})
+
+test('verifyHubLogin persists verified state for saved cookie and preserves errors without faking status', async t => {
+  const calls = []
+  const store = useAppStore(setup(t, (command, args) => {
+    calls.push([command, args])
+    if (command === 'save_hub_auth_cookie') return { hub_auth_cookie: args.cookie, hub_logged_in: Boolean(args.cookie) }
+    if (command === 'verify_hub_login_status') {
+      if (args?.cookie === 'bad-net') throw new Error('network timeout')
+      return { hasCookie: true, loggedIn: false, status: 'invalid', username: null, detail: 'HTTP 403' }
+    }
+    throw new Error(`Unexpected command: ${command}`)
+  }))
+  await store.saveHubCookie('xf_user=expired')
+  assert.equal(store.hubLoggedIn, true)
+  const result = await store.verifyHubLogin()
+  assert.equal(result.status, 'invalid')
+  assert.equal(store.hubLoggedIn, false)
+  assert.equal(store.hubLoginCheck.status, 'invalid')
+  await assert.rejects(store.verifyHubLogin('bad-net'), /network timeout/)
 })

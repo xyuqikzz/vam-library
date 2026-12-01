@@ -37,7 +37,9 @@ impl ExternalImportState {
         if let Ok(cwd) = std::env::current_dir() {
             let paths = var_arguments(std::env::args_os(), &cwd);
             if !paths.is_empty() {
-                state.0.lock().unwrap().push_back(paths);
+                if let Ok(mut pending) = state.0.lock() {
+                    pending.push_back(paths);
+                }
             }
         }
         state

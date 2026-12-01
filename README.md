@@ -25,7 +25,7 @@ The app uses a Vue 3 frontend talking to a Rust backend via Tauri commands. All 
 - **In-game scene browser mod** — Install/uninstall the bundled BepInEx mod from Settings. Adds author A–Z grouping and physical `AddonPackages` folder navigation to VaM's scene browser. Targets the recorded VaM 1.22.0.13 / BepInEx build; see [mod instructions](mods/SceneBrowser/README.md).
 
 - **Dashboard** — Overview of total packages, library size, recent additions, library health, and detection of corrupted packages.
-- **Package management** — Browse indexed `.var` packages with search, folder/tag filtering, thumbnails and scene previews; select a scene in package details and launch directly into it through the bundled scene browser mod (1.0.4+), with desktop/OpenVR modes and support for an already running game. Quick-delete packages, manage tags, and open packages or paths in the system file explorer.
+- **Package management** — Browse indexed `.var` packages with search, type and folder filtering, thumbnails and scene previews; select a scene in package details and launch directly into it through the bundled scene browser mod (1.0.4+), with desktop/OpenVR modes and support for an already running game. Quick-delete packages and open packages or paths in the system file explorer.
 - **Scenes & Appearances** — Dedicated views to browse scenes and appearance presets contained in your library.
 - **Statistics** — Aggregated statistics about your resource library.
 - **Dependency completion** — Inspect the dependency graph, per-package dependency relations, reverse dependencies, and find missing dependencies.
@@ -39,8 +39,8 @@ The app uses a Vue 3 frontend talking to a Rust backend via Tauri commands. All 
 - **One-click sharing** — Preview and export selected resources (and their dependencies) as a ZIP, or export the list of installed packages.
 - **VAM preferences** — Read and edit VAM's own preference files from within the app.
 - **Recycle bin** — Cleanup/deleted items go to an in-app trash with restore, delete, and empty actions; batch retention defaults to 30 days with automatic permanent deletion off. Optional startup purging applies only to expired, completed batches in the active instance; legacy single entries remain for manual review.
-- **Multi-instance settings** — Save multiple VAM instance directories along with download and hosting configuration, Hub auth cookie, and the option to clear the local database.
-- **Live file watching** — Optional file-system watcher keeps the index in sync with on-disk changes.
+- **Multi-instance settings** — Save and switch between multiple VAM instance directories with isolated per-instance SQLite indexes, configure download concurrency/speed limits and Hub auth cookie (with live verification), and optionally clear the active instance's local index database.
+- **Startup auto-scan** — Optional automatic scan when the app opens to pick up new and changed `.var` packages.
 - **Bilingual UI** — English (`en-US`) and Simplified Chinese (`zh-CN`), with the choice persisted locally (defaults to Chinese).
 
 ### Tech stack
@@ -61,8 +61,8 @@ The app uses a Vue 3 frontend talking to a Rust backend via Tauri commands. All 
 
 ### Requirements
 
-- Node.js 18+
-- npm (a `pnpm-lock.yaml` is also present, but scripts below assume npm)
+- Node.js 22+
+- npm
 - Rust stable toolchain
 - System dependencies required by Tauri 2 (see the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/))
 - On Windows: WebView2 Runtime
@@ -195,7 +195,7 @@ VAM Library 是一个用于管理本地 Virt-A-Mate 资源库（`.var` 资源包
 - **VaM 管理增强插件** — 在设置中安装 / 更新 / 卸载，支持作者、入库时间和资源包大小排序，`AddonPackages` 文件夹浏览与场景启动联动。记住排序，支持中英文；入库、扫描和刷新资源时自动同步入库时间。详见[插件说明](mods/SceneBrowser/README.md)。
 
 - **仪表盘** — 总览包数量、资源体积、最近新增、库健康状态，并检测损坏的资源包。
-- **包管理** — 浏览已索引的 `.var` 包，支持搜索、文件夹 / 标签筛选、缩略图与场景预览；在包详情中选择场景，点击「启动场景」，通过内置 VaM 管理增强插件（1.2.0）打开游戏并加载场景。支持桌面 / OpenVR 模式，游戏已运行时直接加载。可快速删除、管理标签，并在系统文件管理器中打开包或路径。
+- **包管理** — 浏览已索引的 `.var` 包，支持搜索、类型与文件夹筛选、缩略图与场景预览；在包详情中选择场景，点击「启动场景」，通过内置 VaM 管理增强插件（1.2.0）打开游戏并加载场景。支持桌面 / OpenVR 模式，游戏已运行时直接加载。可快速删除，并在系统文件管理器中打开包或路径。
 - **场景与外观** — 专门的视图用于浏览库中的场景与外观预设。
 - **统计** — 资源库的聚合统计信息。
 - **依赖补全** — 查看依赖关系图、单包依赖关系、反向依赖，并查找缺失的依赖。
@@ -209,8 +209,8 @@ VAM Library 是一个用于管理本地 Virt-A-Mate 资源库（`.var` 资源包
 - **一键分享** — 预览并导出选定资源（及其依赖）为 ZIP，或导出已安装包列表。
 - **VAM 偏好设置** — 在应用内读取和编辑 VAM 自身的偏好设置文件。
 - **回收站** — 清理 / 删除项会进入应用回收站，支持恢复、删除和清空；批次默认建议保留 30 天，自动永久删除关闭。开启后仅在启动时检查当前实例的已到期完整批次；历史单项保留供手动处理。
-- **多实例设置** — 保存多个 VAM 实例目录以及相关下载、托管配置、Hub 认证 Cookie，并可选择清空本地数据库。
-- **实时文件监听** — 可选的文件系统监听器，让索引与磁盘变更保持同步。
+- **多实例设置** — 保存并切换多个 VAM 实例目录（每个实例拥有独立的 SQLite 索引库），配置下载并发与限速、VaM Hub 认证 Cookie（支持在线验证有效性），并可选择清空当前实例的本地索引数据库。
+- **启动时自动扫描** — 可选在打开软件时自动扫描新增和变化的 `.var` 资源包。
 - **中英双语界面** — 支持简体中文（`zh-CN`）与英文（`en-US`），选择会本地保存（默认中文）。
 
 ### 预设与游戏收藏
@@ -257,8 +257,8 @@ cargo test --manifest-path src-tauri/Cargo.toml real_large_scene_extraction_comp
 
 ### 开发环境
 
-- Node.js 18 或更高版本
-- npm（仓库中也存在 `pnpm-lock.yaml`，但下方脚本以 npm 为例）
+- Node.js 22 或更高版本
+- npm
 - Rust 稳定版工具链
 - Tauri 2 所需的系统依赖（参见 [Tauri 环境要求](https://v2.tauri.app/start/prerequisites/)）
 - Windows 环境需要已安装 WebView2 Runtime

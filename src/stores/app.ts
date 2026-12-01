@@ -49,6 +49,14 @@ export interface VamInstance {
   downloadAfterAction?: DownloadAfterAction
 }
 
+export interface HubLoginCheckResult {
+  hasCookie: boolean
+  loggedIn: boolean
+  status: 'not_configured' | 'valid' | 'invalid' | string
+  username: string | null
+  detail: string | null
+}
+
 export const useAppStore = defineStore('app', () => {
   // ── State ──────────────────────────────────────────────────
   const vamRootPath = ref<string | null>(null)
@@ -78,6 +86,7 @@ export const useAppStore = defineStore('app', () => {
   const activeInstanceId = ref<string | null>(null)
   const hubAuthCookie = ref<string | null>(null)
   const hubLoggedIn = ref(false)
+  const hubLoginCheck = ref<HubLoginCheckResult | null>(null)
 
 
   // ── Scan Event Listener ────────────────────────────────────
@@ -226,7 +235,10 @@ export const useAppStore = defineStore('app', () => {
     vamRootPath.value = path
     if (path && vamInstances.value.length === 0) {
       const id = `instance_${Date.now()}`
-      vamInstances.value = [withInstanceSettings({ id, name: '默认实例', rootPath: path })]
+      const defaultName = typeof (i18n.global as any).t === 'function'
+        ? (i18n.global as any).t('settings.defaultInstanceName', { index: 1 })
+        : 'Game folder 1'
+      vamInstances.value = [withInstanceSettings({ id, name: defaultName, rootPath: path })]
       activeInstanceId.value = id
     }
     await saveSettings()
@@ -272,6 +284,17 @@ export const useAppStore = defineStore('app', () => {
     }>('save_hub_auth_cookie', { cookie })
     hubAuthCookie.value = settings.hub_auth_cookie || null
     hubLoggedIn.value = settings.hub_logged_in || false
+    hubLoginCheck.value = null
+  }
+
+  async function verifyHubLogin(cookie?: string | null): Promise<HubLoginCheckResult> {
+    const args = cookie === undefined ? {} : { cookie }
+    const result = await invoke<HubLoginCheckResult>('verify_hub_login_status', args)
+    hubLoginCheck.value = result
+    if (cookie === undefined) {
+      hubLoggedIn.value = result.loggedIn
+    }
+    return result
   }
 
   async function setAutoScan(enabled: boolean) {
@@ -368,12 +391,14 @@ export const useAppStore = defineStore('app', () => {
     activeInstanceId,
     hubAuthCookie,
     hubLoggedIn,
+    hubLoginCheck,
     setDownloadSettings,
     setManagedSettings,
     setDownloadPolicy,
     setDownloadAfterAction,
     saveInstances,
     saveHubCookie,
+    verifyHubLogin,
     refreshInstallContext,
     setLocale,
     setVamRoot,

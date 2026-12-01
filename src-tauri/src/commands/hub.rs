@@ -825,9 +825,169 @@ async fn fetch_hub_package_info_inner(
     Ok(api_response)
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HubLoginCheckResult {
+    pub has_cookie: bool,
+    pub logged_in: bool,
+    pub status: String,
+    pub username: Option<String>,
+    pub detail: Option<String>,
+}
+
+const HUB_ACCOUNT_URL: &str = "https://hub.virtamate.com/account/";
+
+fn parse_hub_login_response(
+    status: reqwest::StatusCode,
+    final_url: &str,
+    body: &str,
+) -> Result<HubLoginCheckResult, String> {
+    let url_lower = final_url.to_ascii_lowercase();
+    if status == reqwest::StatusCode::UNAUTHORIZED
+        || status == reqwest::StatusCode::FORBIDDEN
+        || url_lower.contains("/login")
+    {
+        return Ok(HubLoginCheckResult {
+            has_cookie: true,
+            logged_in: false,
+            status: "invalid".to_string(),
+            username: None,
+            detail: Some(format!("HTTP {}", status.as_u16())),
+        });
+    }
+
+    if !status.is_success() {
+        return Err(format!("VaM Hub 返回异常状态码: {}", status));
+    }
+
+    let body_lower = body.to_ascii_lowercase();
+    if body_lower.contains("data-logged-in=\"true\"") {
+        let username = extract_hub_username(body);
+        return Ok(HubLoginCheckResult {
+            has_cookie: true,
+            logged_in: true,
+            status: "valid".to_string(),
+            username,
+            detail: None,
+        });
+    }
+
+    if body_lower.contains("data-logged-in=\"false\"")
+        || body_lower.contains("/login/login")
+        || body_lower.contains("name=\"login\"")
+    {
+        return Ok(HubLoginCheckResult {
+            has_cookie: true,
+            logged_in: false,
+            status: "invalid".to_string(),
+            username: None,
+            detail: None,
+        });
+    }
+
+    Err("无法从 VaM Hub 响应中确认登录状态，请检查网络或浏览器验证状态后重试".to_string())
+}
+
+fn extract_hub_username(html: &str) -> Option<String> {
+    let patterns = [
+        r#"(?is)href="/account/"[^>]*>.*?<span class="p-navgroup-linkText"[^>]*>([^<]+)</span>"#,
+        r#"(?is)<span class="p-navgroup-linkText"[^>]*>([^<]+)</span>"#,
+    ];
+    for pattern in patterns {
+        let Ok(re) = Regex::new(pattern) else {
+            continue;
+        };
+        for cap in re.captures_iter(html) {
+            let Some(matched) = cap.get(1) else {
+                continue;
+            };
+            let candidate = html_unescape_minimal(matched.as_str().trim());
+            let lower = candidate.to_ascii_lowercase();
+            if !candidate.is_empty()
+                && !matches!(lower.as_str(), "log in" | "login" | "register" | "account")
+            {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn persist_hub_login_verified(app_handle: &tauri::AppHandle, logged_in: bool) {
+    let Ok(path) = crate::services::install_context::settings_file_path(app_handle) else {
+        return;
+    };
+    let Ok(mut settings) = crate::commands::settings::read_settings_file(&path) else {
+        return;
+    };
+    if settings.hub_logged_in != logged_in {
+        settings.hub_logged_in = logged_in;
+        let _ = crate::commands::settings::write_settings_file(&path, &settings);
+    }
+}
+
 #[tauri::command]
 pub async fn get_hub_login_status(app_handle: tauri::AppHandle) -> Result<bool, String> {
     Ok(read_hub_auth_cookie(&app_handle).is_some())
+}
+
+#[tauri::command]
+pub async fn verify_hub_login_status(
+    app_handle: tauri::AppHandle,
+    cookie: Option<String>,
+) -> Result<HubLoginCheckResult, String> {
+    let using_saved_cookie = cookie.is_none();
+    let effective_cookie = match cookie {
+        Some(value) => {
+            let trimmed = value.trim().to_string();
+            (!trimmed.is_empty()).then_some(trimmed)
+        }
+        None => read_hub_auth_cookie(&app_handle),
+    };
+
+    let Some(auth_cookie) = effective_cookie else {
+        if using_saved_cookie {
+            persist_hub_login_verified(&app_handle, false);
+        }
+        return Ok(HubLoginCheckResult {
+            has_cookie: false,
+            logged_in: false,
+            status: "not_configured".to_string(),
+            username: None,
+            detail: None,
+        });
+    };
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .connect_timeout(std::time::Duration::from_secs(8))
+        .build()
+        .map_err(|e| format!("创建网络客户端失败: {}", e))?;
+
+    let cookie_header = format!("{}; {}", VAM_HUB_CONSENT_COOKIE, auth_cookie);
+    let response = client
+        .get(HUB_ACCOUNT_URL)
+        .header(
+            USER_AGENT,
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        )
+        .header(reqwest::header::COOKIE, cookie_header)
+        .send()
+        .await
+        .map_err(|e| format!("连接 VaM Hub 失败: {}", e))?;
+
+    let status = response.status();
+    let final_url = response.url().to_string();
+    let body = response
+        .text()
+        .await
+        .map_err(|e| format!("读取 VaM Hub 响应失败: {}", e))?;
+
+    let result = parse_hub_login_response(status, &final_url, &body)?;
+    if using_saved_cookie {
+        persist_hub_login_verified(&app_handle, result.logged_in);
+    }
+    Ok(result)
 }
 
 #[derive(Clone, Serialize)]
@@ -975,5 +1135,51 @@ mod tests {
             Ok(res) => println!("Success: {:?}", res),
             Err(e) => println!("Error: {}", e),
         }
+    }
+
+    #[test]
+    fn hub_login_parser_detects_valid_invalid_and_unrecognized_responses() {
+        let valid_html = r#"<html data-logged-in="true"><a href="/account/"><span class="p-navgroup-linkText">AliceCreator</span></a></html>"#;
+        let valid = parse_hub_login_response(
+            reqwest::StatusCode::OK,
+            "https://hub.virtamate.com/account/",
+            valid_html,
+        )
+        .unwrap();
+        assert_eq!(valid.status, "valid");
+        assert!(valid.logged_in);
+        assert_eq!(valid.username.as_deref(), Some("AliceCreator"));
+
+        let expired = parse_hub_login_response(
+            reqwest::StatusCode::OK,
+            "https://hub.virtamate.com/login/",
+            r#"<html data-logged-in="false"><form action="/login/login"></form></html>"#,
+        )
+        .unwrap();
+        assert_eq!(expired.status, "invalid");
+        assert!(!expired.logged_in);
+
+        let forbidden = parse_hub_login_response(
+            reqwest::StatusCode::FORBIDDEN,
+            "https://hub.virtamate.com/account/",
+            "Forbidden",
+        )
+        .unwrap();
+        assert_eq!(forbidden.status, "invalid");
+        assert!(!forbidden.logged_in);
+
+        let ambiguous = parse_hub_login_response(
+            reqwest::StatusCode::OK,
+            "https://hub.virtamate.com/account/",
+            "<html><body>Just a moment...</body></html>",
+        );
+        assert!(ambiguous.is_err());
+
+        let server_err = parse_hub_login_response(
+            reqwest::StatusCode::BAD_GATEWAY,
+            "https://hub.virtamate.com/account/",
+            "Bad Gateway",
+        );
+        assert!(server_err.is_err());
     }
 }

@@ -29,9 +29,13 @@ pub fn run() {
         .manage(commands::migration::MigrationState::default())
         .manage(commands::ingestion::IngestionState::default())
         .setup(|app| {
-            // Initialize database in the app data directory
+            // Initialize database scoped to the active VAM instance
             let app_data_dir = app.path().app_data_dir()?;
-            let database = db::init_db(&app_data_dir).expect("Failed to initialize database");
+            let active_root = commands::settings::read_settings_file(&app_data_dir.join("settings.json"))
+                .ok()
+                .and_then(|settings| settings.vam_root_path);
+            let database = db::init_db_for_instance(&app_data_dir, active_root.as_deref())
+                .expect("Failed to initialize database");
 
             // Run auto-purge for expired trash on startup
             let _ = database.with_conn(|conn| {
@@ -150,6 +154,7 @@ pub fn run() {
             commands::hub::fetch_hub_package_info,
             commands::hub::fetch_hub_package_info_basic,
             commands::hub::get_hub_login_status,
+            commands::hub::verify_hub_login_status,
             commands::hub::browse_hub_packages,
             commands::hub::download_hub_file,
             commands::download::get_download_queue,

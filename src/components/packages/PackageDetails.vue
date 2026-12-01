@@ -113,6 +113,7 @@ const emit = defineEmits<{
   'update:expanded': [expanded: boolean]
   packageDeleted: [result: QuickDeleteResult]
   favoriteChange: [source: GameContentRef, favorite: boolean]
+  sceneNameChange: [source: GameContentRef, alias: string | null]
 }>()
 const { t } = useI18n()
 const router = useRouter()
@@ -128,6 +129,43 @@ const openingDependency = ref('')
 let navigationRequest = 0
 const selectedPackage = computed(() => dependencyLocation.value?.item || props.item)
 const currentScene = computed(() => dependencyLocation.value ? undefined : props.scene)
+const displayTitle = computed(() => currentScene.value?.alias || selectedPackage.value.name)
+const displayPackage = computed<ResourceDetailItem>(() => (
+  currentScene.value?.alias
+    ? { ...selectedPackage.value, name: currentScene.value.alias }
+    : selectedPackage.value
+))
+const sceneNameDraft = ref('')
+const savingSceneName = ref(false)
+watch(
+  () => [currentScene.value?.key, currentScene.value?.alias, currentScene.value?.name] as const,
+  () => {
+    sceneNameDraft.value = currentScene.value ? (currentScene.value.alias || currentScene.value.name) : ''
+  },
+  { immediate: true },
+)
+async function saveSceneName() {
+  const scene = currentScene.value
+  const root = props.vamRoot
+  if (!scene || !root || busy.value) return
+  const raw = sceneNameDraft.value.trim()
+  // Submitting empty text or the original scene name clears any custom alias.
+  const valueToSave = !raw || raw === scene.name ? '' : raw
+  const requestEpoch = epoch
+  savingSceneName.value = true
+  try {
+    await invoke('set_game_scene_name', { vamRoot: root, source: scene.source, name: valueToSave })
+    if (!alive || requestEpoch !== epoch) return
+    const nextAlias = valueToSave || null
+    sceneNameDraft.value = nextAlias || scene.name
+    emit('sceneNameChange', scene.source, nextAlias)
+    notify.success(t('gameContent.saved'))
+  } catch (err) {
+    if (alive && requestEpoch === epoch) notify.error(String(err))
+  } finally {
+    if (alive && requestEpoch === epoch) savingSceneName.value = false
+  }
+}
 const unavailable = computed(() => dependencyLocation.value?.unavailable || false)
 const currentLoading = computed(() => !dependencyLocation.value && props.loading)
 const currentLoadError = computed(() => dependencyLocation.value ? '' : props.loadError)
@@ -711,7 +749,7 @@ watch([visibleDependencyRows, cacheIdentity], () => {
   }, () => alive && requestEpoch === epoch)
 }, { flush: 'post' })
 const sceneActions = ref<InstanceType<typeof PackageSceneExtractor> | null>(null)
-const busy = computed(() => extractingCharacter.value || deleteLoading.value || dependencyCompletionLoading.value)
+const busy = computed(() => extractingCharacter.value || deleteLoading.value || dependencyCompletionLoading.value || savingSceneName.value)
 watch(busy, value => emit('busyChange', value), { flush: 'sync' })
 function openDetails() { if (busy.value) return; if (!imagesExpanded.value) toggleImageExpanded(); detailsExpanded.value = true; detailTab.value = 'overview' }
 function setDetailTab(value: string) {
@@ -764,7 +802,7 @@ defineExpose({
     :can-go-back="detailHistory.length > 0"
     @back="goBack"
     :open="detailsExpanded"
-    :title="selectedPackage.name"
+    :title="displayTitle"
     :package-id="selectedPackage.id"
     :images="selectedPackageImages"
     :image-urls="packageImageUrls"
@@ -785,7 +823,7 @@ defineExpose({
     <PackageDetailPanel
       ref="detailPanel"
       @keydown="shortcut"
-      :item="selectedPackage"
+      :item="displayPackage"
       :subtitle="subtitle"
       :image="previewImageUrl || detailThumb"
       :active-image="previewImage?.path"
@@ -860,6 +898,29 @@ defineExpose({
       <template v-if="unavailable" #default><p class="detail-unavailable">{{ t('ui.dependencyPreviewUnavailable') }}</p></template>
       <template v-else-if="detailsExpanded" #default>
         <div v-if="detailTab === 'overview'" class="detail-overview">
+          <form v-if="currentScene && vamRoot" class="scene-alias-form" @submit.prevent="saveSceneName">
+            <label for="scene-display-name" class="scene-alias-label">{{ t('gameContent.displayName') }}</label>
+            <div class="scene-alias-row">
+              <UiInput
+                id="scene-display-name"
+                v-model="sceneNameDraft"
+                class="scene-alias-input"
+                size="md"
+                maxlength="120"
+                :placeholder="currentScene.name"
+                :disabled="busy"
+              />
+              <UiButton
+                type="submit"
+                variant="secondary"
+                :loading="savingSceneName"
+                :disabled="busy"
+              >
+                {{ t('gameContent.save') }}
+              </UiButton>
+            </div>
+            <p class="scene-alias-help">{{ t('gameContent.aliasHelp') }}</p>
+          </form>
           <dl class="detail-metadata">
             <div v-if="selectedPackage.version !== undefined">
               <dt>{{ t('packages.version') }}</dt>
@@ -1016,6 +1077,37 @@ defineExpose({
 .detail-overview > p {
   color: var(--text-secondary);
   font-size: var(--text-base);
+}
+.scene-alias-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3);
+  border-radius: var(--radius-icon);
+  background: var(--bg-input);
+}
+.scene-alias-label {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--font-medium);
+}
+.scene-alias-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.scene-alias-input {
+  flex: 1;
+}
+.scene-alias-input :deep(.ui-input-shell) {
+  background: var(--bg-elevated);
+}
+.scene-alias-help {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
 }
 .detail-metadata {
   display: grid;

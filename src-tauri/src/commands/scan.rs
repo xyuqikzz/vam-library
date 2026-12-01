@@ -71,14 +71,21 @@ pub async fn scan_vam_directory(
     // Preview keys include source identity and modification metadata. Preserve warm
     // previews on unchanged scans; extraction-rule changes bump the cache version.
 
+    let scan_key = crate::db::instance_key(&path);
     let (packages, scan_result) = tokio::task::spawn_blocking(move || {
         let _maintenance = crate::services::resource_files::maintenance_lock()?;
+        let db_state = app_clone.state::<Database>();
+        if let Some(active_key) = db_state.active_instance_key() {
+            if scan_key.as_deref() != Some(active_key.as_str()) {
+                return Err("当前游戏实例已切换，已取消本次扫描以防写入错误实例".into());
+            }
+        }
         let mut progress_cb = |progress: ScanProgress| {
             let _ = app_clone.emit("scan-progress", &progress);
         };
         let (packages, scan_result) = scanner::scan_addon_packages_with_cache(&root_path, scan_cache, Some(&mut progress_cb)).map_err(|e| e.to_string())?;
     // Store packages in database
-    app_clone.state::<Database>().with_conn(|conn| {
+    db_state.with_conn(|conn| {
         let tx = conn.unchecked_transaction().map_err(|e| {
             crate::errors::AppError::Database(format!("Failed to begin transaction: {}", e))
         })?;

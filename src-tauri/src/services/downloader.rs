@@ -239,11 +239,43 @@ impl DownloadManager {
         }
     }
 
+    pub fn lock_queue(&self) -> Result<std::sync::MutexGuard<'_, Vec<DownloadItem>>, String> {
+        self.queue
+            .lock()
+            .map_err(|e| format!("锁定下载队列失败: {}", e))
+    }
+
+    pub fn lock_active(
+        &self,
+    ) -> Result<
+        std::sync::MutexGuard<'_, HashMap<String, Option<tokio::sync::oneshot::Sender<()>>>>,
+        String,
+    > {
+        self.active_downloads
+            .lock()
+            .map_err(|e| format!("锁定活跃下载状态失败: {}", e))
+    }
+
+    pub fn lock_max_concurrent(&self) -> Result<std::sync::MutexGuard<'_, usize>, String> {
+        self.max_concurrent
+            .lock()
+            .map_err(|e| format!("锁定并发下载配置失败: {}", e))
+    }
+
+    pub fn lock_speed_limit(&self) -> Result<std::sync::MutexGuard<'_, u64>, String> {
+        self.speed_limit_kb
+            .lock()
+            .map_err(|e| format!("锁定下载限速配置失败: {}", e))
+    }
+
     pub fn save_queue_to_disk(&self) {
         if let Some(ref app_handle) = self.app_handle {
             if let Ok(app_data_dir) = app_handle.path().app_data_dir() {
                 let path = app_data_dir.join("downloads.json");
-                let queue = self.queue.lock().unwrap();
+                let Ok(queue) = self.lock_queue() else {
+                    log::error!("Failed to lock download queue while saving to disk");
+                    return;
+                };
                 if let Ok(contents) = serde_json::to_string_pretty(&*queue) {
                     let _ = std::fs::write(path, contents);
                 }
@@ -279,10 +311,10 @@ impl DownloadManager {
     }
 
     /// 添加下载任务，并执行版本去重检查。
-    pub fn add_item_with_dedup(&self, mut item: DownloadItem) -> AddResult {
+    pub fn add_item_with_dedup(&self, mut item: DownloadItem) -> Result<AddResult, String> {
         let app = match &self.app_handle {
             Some(a) => a,
-            None => return AddResult::Added,
+            None => return Ok(AddResult::Added),
         };
 
         let parsed = match parse_package_info(&item.id) {
@@ -290,12 +322,12 @@ impl DownloadManager {
             None => {
                 // 解析失败时仍按普通任务入队。
                 {
-                    let mut queue = self.queue.lock().unwrap();
+                    let mut queue = self.lock_queue()?;
                     queue.push(item);
                 }
                 self.save_queue_to_disk();
                 self.emit_queue_updated();
-                return AddResult::Added;
+                return Ok(AddResult::Added);
             }
         };
 
@@ -304,16 +336,16 @@ impl DownloadManager {
         // 1. 检查本地数据库。
         if let Some(installed_ver) = get_installed_version(app, &parsed.creator, &parsed.name) {
             if installed_ver >= parsed.version {
-                return AddResult::Skipped(format!(
+                return Ok(AddResult::Skipped(format!(
                     "本地已安装相同或更高版本 (v{})",
                     installed_ver
-                ));
+                )));
             }
         }
 
         // 2. 检查下载队列。
         let result = {
-            let mut queue = self.queue.lock().unwrap();
+            let mut queue = self.lock_queue()?;
             let mut existing_index = None;
             let mut existing_version = 0;
             let mut existing_status = DownloadStatus::Pending;
@@ -333,14 +365,14 @@ impl DownloadManager {
 
             if let Some(idx) = existing_index {
                 if existing_version >= parsed.version {
-                    return AddResult::Skipped(format!(
+                    return Ok(AddResult::Skipped(format!(
                         "下载队列已存在同等或更高版本 (v{})",
                         existing_version
-                    ));
+                    )));
                 } else {
                     // 原地升级已有任务；如果正在下载，先取消当前任务。
                     if existing_status == DownloadStatus::Downloading {
-                        let mut active = self.active_downloads.lock().unwrap();
+                        let mut active = self.lock_active()?;
                         if let Some(cancel_tx) =
                             active.get_mut(&queue[idx].id).and_then(Option::take)
                         {
@@ -365,7 +397,7 @@ impl DownloadManager {
         self.save_queue_to_disk();
         self.emit_queue_updated();
 
-        result
+        Ok(result)
     }
 }
 
@@ -377,22 +409,30 @@ pub fn start_download_worker(app_handle: tauri::AppHandle, manager: Arc<Download
 
             // Claim the task and its cancellation slot under the same locks. A paused
             // worker retains its slot until it exits, so immediate resume cannot duplicate it.
-            let claimed = {
-                let mut queue = manager.queue.lock().unwrap();
-                let mut active = manager.active_downloads.lock().unwrap();
-                if active.len() < *manager.max_concurrent.lock().unwrap() {
-                    if let Some(item) = queue.iter_mut().find(|i| {
-                        i.status == DownloadStatus::Pending && !active.contains_key(&i.id)
-                    }) {
-                        item.status = DownloadStatus::Downloading;
-                        item.error_msg = None;
-                        let (tx, rx) = tokio::sync::oneshot::channel();
-                        active.insert(item.id.clone(), Some(tx));
-                        Some((item.clone(), rx))
+            let claimed = match (
+                manager.lock_queue(),
+                manager.lock_active(),
+                manager.lock_max_concurrent(),
+            ) {
+                (Ok(mut queue), Ok(mut active), Ok(max_concurrent)) => {
+                    if active.len() < *max_concurrent {
+                        if let Some(item) = queue.iter_mut().find(|i| {
+                            i.status == DownloadStatus::Pending && !active.contains_key(&i.id)
+                        }) {
+                            item.status = DownloadStatus::Downloading;
+                            item.error_msg = None;
+                            let (tx, rx) = tokio::sync::oneshot::channel();
+                            active.insert(item.id.clone(), Some(tx));
+                            Some((item.clone(), rx))
+                        } else {
+                            None
+                        }
                     } else {
                         None
                     }
-                } else {
+                }
+                _ => {
+                    log::error!("Failed to acquire download manager locks in worker loop");
                     None
                 }
             };
@@ -407,8 +447,7 @@ pub fn start_download_worker(app_handle: tauri::AppHandle, manager: Arc<Download
                             .await
                     {
                         // 非暂停/取消导致的错误标记为失败。
-                        {
-                            let mut queue = mgr.queue.lock().unwrap();
+                        if let Ok(mut queue) = mgr.lock_queue() {
                             if let Some(queue_item) = queue.iter_mut().find(|i| i.id == item.id) {
                                 if queue_item.status == DownloadStatus::Downloading {
                                     queue_item.status = DownloadStatus::Failed;
@@ -417,16 +456,14 @@ pub fn start_download_worker(app_handle: tauri::AppHandle, manager: Arc<Download
                                 }
                             }
                         }
-                        {
-                            let mut active = mgr.active_downloads.lock().unwrap();
+                        if let Ok(mut active) = mgr.lock_active() {
                             active.remove(&item.id);
                         }
                         mgr.save_queue_to_disk();
                         mgr.emit_queue_updated();
                     } else {
                         // 下载成功完成。
-                        {
-                            let mut queue = mgr.queue.lock().unwrap();
+                        if let Ok(mut queue) = mgr.lock_queue() {
                             if let Some(queue_item) = queue.iter_mut().find(|i| i.id == item.id) {
                                 if queue_item.status == DownloadStatus::Downloading {
                                     queue_item.status = DownloadStatus::Completed;
@@ -437,8 +474,7 @@ pub fn start_download_worker(app_handle: tauri::AppHandle, manager: Arc<Download
                                 }
                             }
                         }
-                        {
-                            let mut active = mgr.active_downloads.lock().unwrap();
+                        if let Ok(mut active) = mgr.lock_active() {
                             active.remove(&item.id);
                         }
                         mgr.save_queue_to_disk();
@@ -467,7 +503,7 @@ async fn download_file_task(
     let target_path = target_dir.join(&item.filename);
     let part_path = temp_dir.join(format!("{}.part", item.filename));
     {
-        let mut queue = manager.queue.lock().unwrap();
+        let mut queue = manager.lock_queue()?;
         if let Some(queue_item) = queue.iter_mut().find(|i| i.id == item.id) {
             queue_item.final_path = Some(target_path.to_string_lossy().to_string());
             queue_item.temp_path = Some(part_path.to_string_lossy().to_string());
@@ -616,7 +652,7 @@ async fn run_download_loop(
 ) -> Result<(), String> {
     // Update total bytes
     {
-        let mut queue = manager.queue.lock().unwrap();
+        let mut queue = manager.lock_queue()?;
         if let Some(queue_item) = queue.iter_mut().find(|i| i.id == item.id) {
             queue_item.total_bytes = total_size;
         }
@@ -633,7 +669,7 @@ async fn run_download_loop(
     let mut last_progress_emit_time = std::time::Instant::now();
 
     loop {
-        let speed_limit_kb = *manager.speed_limit_kb.lock().unwrap();
+        let speed_limit_kb = *manager.lock_speed_limit()?;
         let limit_bytes_per_sec = speed_limit_kb * 1024;
 
         let start_chunk = std::time::Instant::now();
@@ -642,7 +678,7 @@ async fn run_download_loop(
             _ = &mut *cancel_rx => {
                 // Pause or cancel signal
                 let current_status = {
-                    let queue = manager.queue.lock().unwrap();
+                    let queue = manager.lock_queue()?;
                     queue.iter().find(|i| i.id == item.id).map(|i| i.status).unwrap_or(DownloadStatus::Paused)
                 };
 
@@ -650,7 +686,7 @@ async fn run_download_loop(
                 drop(file);
                 if current_status == DownloadStatus::Paused || current_status == DownloadStatus::Pending {
                     // Update speed to 0 in queue
-                    let mut queue = manager.queue.lock().unwrap();
+                    let mut queue = manager.lock_queue()?;
                     if let Some(queue_item) = queue.iter_mut().find(|i| i.id == item.id) {
                         queue_item.speed_bytes_per_sec = 0;
                     }
@@ -683,9 +719,7 @@ async fn run_download_loop(
 
         downloaded_bytes += chunk_len as u64;
         if let Some(task) = manager
-            .queue
-            .lock()
-            .unwrap()
+            .lock_queue()?
             .iter_mut()
             .find(|i| i.id == item.id)
         {
@@ -719,7 +753,7 @@ async fn run_download_loop(
             };
 
             {
-                let mut queue = manager.queue.lock().unwrap();
+                let mut queue = manager.lock_queue()?;
                 if let Some(queue_item) = queue.iter_mut().find(|i| i.id == item.id) {
                     if queue_item.status == DownloadStatus::Downloading {
                         queue_item.downloaded_bytes = downloaded_bytes;
@@ -772,9 +806,7 @@ async fn run_download_loop(
         return Err(error);
     }
     if manager
-        .queue
-        .lock()
-        .unwrap()
+        .lock_queue()?
         .iter()
         .find(|i| i.id == item.id)
         .map(|i| i.status)
@@ -823,7 +855,7 @@ fn finish_saved_download(
         ),
     };
     {
-        let mut queue = manager.queue.lock().unwrap();
+        let mut queue = manager.lock_queue()?;
         if let Some(task) = queue.iter_mut().find(|i| i.id == item.id) {
             task.final_path = Some(target.to_string_lossy().into_owned());
             task.temp_path = Some(part.to_string_lossy().into_owned());
@@ -854,6 +886,17 @@ pub(crate) fn index_downloaded_package_with_warning(
     let (package, warning) = var_parser::parse_downloaded_var(target_path)
         .map_err(|e| format!("下载文件已保留，无法解析入库: {}", e))?;
     let db = app_handle.state::<Database>();
+    if let Some(active_key) = db.active_instance_key() {
+        let mut allowed = vec![active_key];
+        if let Ok(ctx) = resolve_install_context(app_handle) {
+            if let Some(managed_key) = crate::db::instance_key(&ctx.managed_library_dir) {
+                allowed.push(managed_key);
+            }
+        }
+        if !crate::db::path_belongs_to_root(&target_path.to_string_lossy(), &allowed) {
+            return Err("当前游戏实例已切换，文件已保留在原目录，请切回对应实例后重试入库或扫描".into());
+        }
+    }
     db.with_conn(|conn|{
         let tx=conn.unchecked_transaction()?;
         crate::services::resource_files::index_parsed_package(&tx,&package)?;

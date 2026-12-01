@@ -120,14 +120,39 @@ pub async fn set_app_language(app_handle: tauri::AppHandle, language: String) ->
 pub async fn save_settings(
     mut settings: AppSettings,
     app_handle: tauri::AppHandle,
+    db: State<'_, Database>,
 ) -> Result<(), String> {
     crate::commands::cleanup::ensure_idle(&app_handle)?;
     let path = settings_file_path(&app_handle)?;
+    let previous_key = read_settings_file(&path)
+        .ok()
+        .and_then(|s| s.vam_root_path)
+        .as_deref()
+        .and_then(crate::db::instance_key);
     normalize_settings(&mut settings);
     sync_current_instance_state(&mut settings);
     sync_active_instance(&mut settings);
+    let next_key = settings
+        .vam_root_path
+        .as_deref()
+        .and_then(crate::db::instance_key);
+
+    let instance_changed = previous_key != next_key;
+    let _maintenance = if instance_changed {
+        Some(crate::services::resource_files::maintenance_lock()?)
+    } else {
+        None
+    };
 
     write_settings_file(&path, &settings)?;
+    if instance_changed {
+        let switched = db
+            .switch_instance(settings.vam_root_path.as_deref())
+            .map_err(|e| e.to_string())?;
+        if switched {
+            notify_instance_switched(&app_handle);
+        }
+    }
 
     crate::services::scene_browser_index::schedule_sync(&app_handle);
     Ok(())
@@ -136,21 +161,64 @@ pub async fn save_settings(
 #[tauri::command]
 pub async fn save_vam_instances(
     app_handle: tauri::AppHandle,
+    db: State<'_, Database>,
     instances: Vec<VamInstance>,
     active_instance_id: Option<String>,
 ) -> Result<AppSettings, String> {
     crate::commands::cleanup::ensure_idle(&app_handle)?;
     let path = settings_file_path(&app_handle)?;
     let mut settings = read_settings_file(&path)?;
+    let previous_key = settings
+        .vam_root_path
+        .as_deref()
+        .and_then(crate::db::instance_key);
 
     settings.vam_instances = dedupe_instances(instances);
     settings.active_instance_id = active_instance_id;
     normalize_settings(&mut settings);
     sync_active_instance(&mut settings);
+    let next_key = settings
+        .vam_root_path
+        .as_deref()
+        .and_then(crate::db::instance_key);
+
+    let instance_changed = previous_key != next_key;
+    let _maintenance = if instance_changed {
+        Some(crate::services::resource_files::maintenance_lock()?)
+    } else {
+        None
+    };
 
     write_settings_file(&path, &settings)?;
+    if instance_changed {
+        let switched = db
+            .switch_instance(settings.vam_root_path.as_deref())
+            .map_err(|e| e.to_string())?;
+        if switched {
+            notify_instance_switched(&app_handle);
+        }
+    }
     crate::services::scene_browser_index::schedule_sync(&app_handle);
     Ok(settings)
+}
+
+fn notify_instance_switched(app_handle: &tauri::AppHandle) {
+    crate::commands::cleanup::on_library_changed(app_handle);
+    crate::commands::library_events::emit_library_index_changed(
+        app_handle,
+        "instance_switched",
+        &[
+            "packages",
+            "dashboard",
+            "dependencies",
+            "statistics",
+            "folders",
+            "tags",
+            "dedupe",
+        ],
+        Vec::new(),
+        Vec::new(),
+    );
 }
 
 #[tauri::command]

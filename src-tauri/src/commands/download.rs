@@ -18,7 +18,7 @@ const MAX_CONCURRENT_DOWNLOADS: usize = 5;
 pub async fn get_download_queue(
     manager: State<'_, Arc<DownloadManager>>,
 ) -> Result<Vec<DownloadItem>, String> {
-    let queue = manager.queue.lock().unwrap();
+    let queue = manager.lock_queue()?;
     Ok(queue.clone())
 }
 
@@ -29,7 +29,7 @@ pub async fn add_to_download_queue(
 ) -> Result<Vec<AddResult>, String> {
     let mut results = Vec::new();
     for item in items {
-        let res = manager.add_item_with_dedup(item);
+        let res = manager.add_item_with_dedup(item)?;
         results.push(res);
     }
     Ok(results)
@@ -42,7 +42,7 @@ pub async fn pause_download(
 ) -> Result<(), String> {
     // 1. Set status to Paused in queue
     {
-        let mut queue = manager.queue.lock().unwrap();
+        let mut queue = manager.lock_queue()?;
         if let Some(item) = queue.iter_mut().find(|i| i.id == id) {
             if item.status == DownloadStatus::Downloading || item.status == DownloadStatus::Pending
             {
@@ -54,7 +54,7 @@ pub async fn pause_download(
 
     // 2. Trigger cancellation of tokio task if it is active
     {
-        let mut active = manager.active_downloads.lock().unwrap();
+        let mut active = manager.lock_active()?;
         if let Some(cancel_tx) = active.get_mut(&id).and_then(Option::take) {
             let _ = cancel_tx.send(());
         }
@@ -71,7 +71,7 @@ pub async fn resume_download(
     id: String,
 ) -> Result<(), String> {
     {
-        let mut queue = manager.queue.lock().unwrap();
+        let mut queue = manager.lock_queue()?;
         if let Some(item) = queue.iter_mut().find(|i| i.id == id) {
             if item.status == DownloadStatus::Paused || item.status == DownloadStatus::Failed {
                 item.status = DownloadStatus::Pending;
@@ -92,7 +92,7 @@ pub async fn cancel_download(
 ) -> Result<(), String> {
     // 1. If currently downloading, trigger cancel
     {
-        let mut active = manager.active_downloads.lock().unwrap();
+        let mut active = manager.lock_active()?;
         if let Some(cancel_tx) = active.get_mut(&id).and_then(Option::take) {
             let _ = cancel_tx.send(());
         }
@@ -100,7 +100,7 @@ pub async fn cancel_download(
 
     // 2. Remove from queue
     {
-        let mut queue = manager.queue.lock().unwrap();
+        let mut queue = manager.lock_queue()?;
         queue.retain(|i| i.id != id);
     }
 
@@ -115,7 +115,7 @@ pub async fn retry_download(
     id: String,
 ) -> Result<(), String> {
     {
-        let mut queue = manager.queue.lock().unwrap();
+        let mut queue = manager.lock_queue()?;
         if let Some(item) = queue.iter_mut().find(|i| i.id == id) {
             if item.status == DownloadStatus::Failed
                 || item.status == DownloadStatus::Paused
@@ -138,7 +138,7 @@ pub async fn clear_completed_downloads(
     manager: State<'_, Arc<DownloadManager>>,
 ) -> Result<(), String> {
     {
-        let mut queue = manager.queue.lock().unwrap();
+        let mut queue = manager.lock_queue()?;
         queue.retain(|i| i.status != DownloadStatus::Completed);
     }
 
@@ -157,8 +157,8 @@ pub async fn set_download_settings(
     let max_concurrent = max_concurrent.clamp(MIN_CONCURRENT_DOWNLOADS, MAX_CONCURRENT_DOWNLOADS);
     let path = crate::services::install_context::settings_file_path(&app_handle)?;
     persist_download_settings(&path, max_concurrent, speed_limit_kb)?;
-    *manager.max_concurrent.lock().unwrap() = max_concurrent;
-    *manager.speed_limit_kb.lock().unwrap() = speed_limit_kb;
+    *manager.lock_max_concurrent()? = max_concurrent;
+    *manager.lock_speed_limit()? = speed_limit_kb;
 
     Ok(())
 }
@@ -236,10 +236,9 @@ fn get_cancelled_resolutions() -> &'static Mutex<HashSet<String>> {
 
 #[tauri::command]
 pub fn cancel_hub_dependency_resolution(package_name: String) {
-    get_cancelled_resolutions()
-        .lock()
-        .unwrap()
-        .insert(package_name);
+    if let Ok(mut cancelled) = get_cancelled_resolutions().lock() {
+        cancelled.insert(package_name);
+    }
 }
 
 /// Recursively resolves VAM Hub dependencies and performs local & queue version comparisons.
@@ -252,7 +251,7 @@ pub async fn resolve_hub_dependencies(
     // Clear any previous cancellation flag for this package
     get_cancelled_resolutions()
         .lock()
-        .unwrap()
+        .map_err(|e| format!("锁定依赖解析状态失败: {}", e))?
         .remove(&package_name);
 
     let _ = app_handle.emit(
@@ -273,16 +272,13 @@ pub async fn resolve_hub_dependencies(
 
     // 1. Parallel Recursive API fetch BFS loop
     while !current_layer.is_empty() && depth < max_depth {
-        if get_cancelled_resolutions()
-            .lock()
-            .unwrap()
-            .contains(&package_name)
         {
-            get_cancelled_resolutions()
+            let mut cancelled = get_cancelled_resolutions()
                 .lock()
-                .unwrap()
-                .remove(&package_name);
-            return Err("CANCELLED".to_string());
+                .map_err(|e| format!("锁定依赖解析状态失败: {}", e))?;
+            if cancelled.remove(&package_name) {
+                return Err("CANCELLED".to_string());
+            }
         }
         depth += 1;
 
@@ -301,16 +297,13 @@ pub async fn resolve_hub_dependencies(
         let should_enrich_dependencies = depth == 1;
         let mut results = Vec::new();
         for chunk in to_fetch.chunks(15) {
-            if get_cancelled_resolutions()
-                .lock()
-                .unwrap()
-                .contains(&package_name)
             {
-                get_cancelled_resolutions()
+                let mut cancelled = get_cancelled_resolutions()
                     .lock()
-                    .unwrap()
-                    .remove(&package_name);
-                return Err("CANCELLED".to_string());
+                    .map_err(|e| format!("锁定依赖解析状态失败: {}", e))?;
+                if cancelled.remove(&package_name) {
+                    return Err("CANCELLED".to_string());
+                }
             }
             let fetch_futures = chunk.iter().map(|pkg| {
                 let pkg_clone = (*pkg).clone();
@@ -474,7 +467,7 @@ pub async fn resolve_hub_dependencies(
 
     // 2. Perform version比对 & status mapping
     let mut resolved_list = Vec::new();
-    let queue = manager.queue.lock().unwrap();
+    let queue = manager.lock_queue()?;
 
     for (_, dep) in all_deps {
         let Some(identifier) = hub_dependency_identifier(&dep) else {

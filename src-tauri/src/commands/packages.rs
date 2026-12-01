@@ -86,112 +86,119 @@ pub struct QuickDeleteResult {
 pub async fn get_dashboard_stats(db: State<'_, Database>) -> Result<DashboardStats, String> {
     let analysis = crate::services::dependency_analysis::get(&db).await?;
     let db = db.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || db.with_conn(|conn| {
-        let total_packages: usize = conn
-            .query_row(
-                "SELECT
-                    (SELECT COUNT(*) FROM packages) +
-                    (SELECT COUNT(*)
-                     FROM physical_packages pp
-                     LEFT JOIN packages p ON p.id = pp.package_id
-                     WHERE p.id IS NULL)",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap_or(0);
+    tauri::async_runtime::spawn_blocking(move || {
+        db.with_conn(|conn| Ok(query_dashboard_stats(conn, analysis.missing.len())))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
 
-        let total_size_bytes: u64 = conn
-            .query_row(
-                "SELECT
-                    (SELECT COALESCE(SUM(size_bytes), 0) FROM packages) +
-                    (SELECT COALESCE(SUM(pp.size_bytes), 0)
-                     FROM physical_packages pp
-                     LEFT JOIN packages p ON p.id = pp.package_id
-                     WHERE p.id IS NULL)",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap_or(0);
+fn query_dashboard_stats(conn: &Connection, missing_dependencies: usize) -> DashboardStats {
+    let total_packages: usize = conn
+        .query_row(
+            "SELECT
+                (SELECT COUNT(*) FROM packages) +
+                (SELECT COUNT(*)
+                 FROM physical_packages pp
+                 LEFT JOIN packages p ON p.id = pp.package_id
+                 WHERE p.id IS NULL)",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
 
-        let scene_count: usize = conn
-            .query_row(
-                "SELECT COUNT(*) FROM contents WHERE resource_type = 'scene'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap_or(0);
+    let total_size_bytes: u64 = conn
+        .query_row(
+            "SELECT
+                (SELECT COALESCE(SUM(size_bytes), 0) FROM packages) +
+                (SELECT COALESCE(SUM(pp.size_bytes), 0)
+                 FROM physical_packages pp
+                 LEFT JOIN packages p ON p.id = pp.package_id
+                 WHERE p.id IS NULL)",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
 
-        let appearance_count: usize = conn
-            .query_row(
-                "SELECT COUNT(*) FROM contents WHERE resource_type = 'appearance'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap_or(0);
+    let scene_count: usize = conn
+        .query_row(
+            "SELECT COUNT(*) FROM contents WHERE resource_type = 'scene'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
 
-        let morph_count: usize = conn
-            .query_row(
-                "SELECT COUNT(*) FROM contents WHERE resource_type = 'morph'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap_or(0);
+    let appearance_count: usize = conn
+        .query_row(
+            "SELECT COUNT(*) FROM contents WHERE resource_type = 'appearance'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
 
-        let plugin_count: usize = conn
-            .query_row(
-                "SELECT COUNT(*) FROM contents WHERE resource_type = 'plugin'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap_or(0);
+    let morph_count: usize = conn
+        .query_row(
+            "SELECT COUNT(*) FROM contents WHERE resource_type = 'morph'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
 
-        let missing_dependencies = analysis.missing.len();
+    let plugin_count: usize = conn
+        .query_row(
+            "SELECT COUNT(*) FROM contents WHERE resource_type = 'plugin'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
 
-        let duplicate_resources: usize = conn
-            .query_row(
-                "SELECT COUNT(*) FROM (
-                    SELECT package_id, file_md5
-                    FROM physical_packages
-                    WHERE file_md5 IS NOT NULL AND file_md5 != ''
-                    GROUP BY package_id, file_md5
-                    HAVING COUNT(*) > 1
-                 )",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap_or(0);
+    // Count package IDs that exist in multiple physical .var files on disk.
+    // Scanning no longer populates physical_packages.file_md5, so grouping by
+    // normalized package_id matches the multi-copy duplicate inventory.
+    let duplicate_resources: usize = conn
+        .query_row(
+            "SELECT COUNT(*) FROM (
+                SELECT LOWER(package_id)
+                FROM physical_packages
+                GROUP BY LOWER(package_id)
+                HAVING COUNT(*) > 1
+             )",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
 
-        let orphaned_packages: usize = conn
-            .query_row(
-                "SELECT COUNT(*) FROM packages p
-                 WHERE p.id NOT IN (SELECT depends_on_id FROM dependencies)
-                 AND p.resource_types NOT LIKE '%scene%'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap_or(0);
+    let orphaned_packages: usize = conn
+        .query_row(
+            "SELECT COUNT(*) FROM packages p
+             WHERE p.id NOT IN (SELECT depends_on_id FROM dependencies)
+             AND p.resource_types NOT LIKE '%scene%'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
 
-        let corrupted_packages: usize = conn
-            .query_row(
-                "SELECT COUNT(*) FROM physical_packages WHERE scan_status = 'failed'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap_or(0);
+    let corrupted_packages: usize = conn
+        .query_row(
+            "SELECT COUNT(*) FROM physical_packages WHERE scan_status = 'failed'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
 
-        Ok(DashboardStats {
-            total_packages,
-            total_size_bytes,
-            scene_count,
-            appearance_count,
-            morph_count,
-            plugin_count,
-            missing_dependencies,
-            duplicate_resources,
-            orphaned_packages,
-            corrupted_packages,
-        })
-    })).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+    DashboardStats {
+        total_packages,
+        total_size_bytes,
+        scene_count,
+        appearance_count,
+        morph_count,
+        plugin_count,
+        missing_dependencies,
+        duplicate_resources,
+        orphaned_packages,
+        corrupted_packages,
+    }
 }
 
 #[tauri::command]
@@ -1202,6 +1209,26 @@ mod thumbnail_tests {
         let error = open_var_archive(&file).err().unwrap();
         assert!(error.contains("实际是 7z"));
         eprintln!("Read-only format check: {error}");
+    }
+
+    #[test]
+    fn dashboard_stats_counts_duplicate_physical_packages_without_md5() {
+        use crate::services::resource_files::tests::TestDir;
+        let dir = TestDir::new();
+        let db = Database::new(&dir.0.join("stats.db")).unwrap();
+        db.with_conn(|conn| {
+            conn.execute_batch(
+                "INSERT INTO physical_packages(file_path, package_id, size_bytes, scan_time) VALUES
+                 ('C:/VaM/AddonPackages/A.Dup.1.var', 'A.Dup.1', 100, '2026-01-01T00:00:00Z'),
+                 ('C:/VaM/AddonPackages/Sub/a.dup.1.var', 'a.dup.1', 100, '2026-01-01T00:00:00Z'),
+                 ('C:/VaM/AddonPackages/A.Unique.1.var', 'A.Unique.1', 200, '2026-01-01T00:00:00Z'),
+                 ('C:/VaM/AddonPackages/A.Unique.2.var', 'A.Unique.2', 220, '2026-01-01T00:00:00Z');",
+            )?;
+            let stats = query_dashboard_stats(conn, 0);
+            assert_eq!(stats.duplicate_resources, 1);
+            Ok(())
+        })
+        .unwrap();
     }
 
     #[test]

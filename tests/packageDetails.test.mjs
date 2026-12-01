@@ -442,3 +442,68 @@ test('the contents tab lists package files on demand, filters by type and search
   assert.ok(document.querySelector('.package-detail-modal'), 'Esc in fullscreen keeps the details open')
   assert.deepEqual(closed, [])
 })
+
+test('scene details allow saving and clearing an in-app display name including missing scenes', async t => {
+  invalidateResourceCache()
+  globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window)
+  const source = { packageId: null, path: 'Saves/scene/MyScene.json' }
+  const scene = ref({
+    key: 'local:Saves/scene/MyScene.json',
+    name: 'MyScene',
+    alias: null,
+    source,
+    favorite: true,
+    available: false,
+  })
+  const pkg = ref({
+    id: scene.value.key,
+    name: 'MyScene',
+    creator: 'Local',
+    resource_types: ['scene'],
+  })
+  const writes = []
+  const emitted = []
+  mockIPC((command, args) => {
+    if (command === 'set_game_scene_name') { writes.push(args); return null }
+    throw new Error(`Unexpected command: ${command}`)
+  })
+  const app = createApp({
+    render: () => h(SharedDetails, {
+      item: pkg.value,
+      scene: scene.value,
+      expanded: true,
+      vamRoot: 'C:/VaM',
+      onSceneNameChange: (src, alias) => {
+        emitted.push([src, alias])
+        scene.value = { ...scene.value, alias }
+      },
+    }),
+  })
+  app.mount('#app')
+  t.after(() => { app.unmount(); invalidateResourceCache(); clearMocks(); delete globalThis.getComputedStyle })
+  const settle = async () => { await nextTick(); await setImmediate(); await nextTick() }
+  await settle()
+
+  const input = document.querySelector('#scene-display-name')
+  assert.ok(input, 'scene display name input must render in overview')
+  assert.equal(input.value, 'MyScene')
+
+  input.value = 'Favorite Night Scene'
+  input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+  document.querySelector('.scene-alias-form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }))
+  await settle()
+
+  assert.deepEqual(writes, [{ vamRoot: 'C:/VaM', source, name: 'Favorite Night Scene' }])
+  assert.deepEqual(emitted, [[source, 'Favorite Night Scene']])
+  assert.equal(document.querySelector('.detail-body h2').textContent, 'Favorite Night Scene')
+
+  // Clearing the input resets back to the original scene name.
+  input.value = '   '
+  input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+  document.querySelector('.scene-alias-form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }))
+  await settle()
+
+  assert.deepEqual(writes.at(-1), { vamRoot: 'C:/VaM', source, name: '' })
+  assert.deepEqual(emitted.at(-1), [source, null])
+  assert.equal(input.value, 'MyScene')
+})

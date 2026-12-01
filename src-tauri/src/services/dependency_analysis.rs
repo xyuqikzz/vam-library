@@ -32,6 +32,14 @@ pub(crate) struct AnalysisCache {
     value: Mutex<Option<Arc<DependencyAnalysis>>>,
 }
 
+impl AnalysisCache {
+    pub(crate) fn clear(&self) {
+        if let Ok(mut guard) = self.value.lock() {
+            *guard = None;
+        }
+    }
+}
+
 /// Transactional invalidation covers every writer, including cascades, rollback,
 /// bulk scans and future commands; UI notification timing is irrelevant.
 pub(crate) fn init_schema(conn: &Connection) -> Result<(), AppError> {
@@ -143,7 +151,7 @@ pub(crate) async fn get(db: &Database) -> Result<Arc<DependencyAnalysis>, String
 
 enum Read {
     Cached(Arc<DependencyAnalysis>),
-    Snapshot(i64, Snapshot),
+    Snapshot(u64, i64, Snapshot),
 }
 
 fn compute(
@@ -153,6 +161,7 @@ fn compute(
     for _ in 0..3 {
         let read = db.with_conn_timed("dependencies.db_wait", |conn| {
             let _timer = CommandTimer::new("dependencies.snapshot");
+            let epoch = db.instance_epoch();
             // A read transaction also protects against another connection writing
             // between the revision, installed-package and dependency queries.
             let tx = conn.unchecked_transaction()?;
@@ -167,17 +176,17 @@ fn compute(
             {
                 return Ok(Read::Cached(hit.clone()));
             }
-            Ok(Read::Snapshot(version, Snapshot::load(&tx)?))
+            Ok(Read::Snapshot(epoch, version, Snapshot::load(&tx)?))
         })?;
-        let (version, snapshot) = match read {
+        let (epoch, version, snapshot) = match read {
             Read::Cached(hit) => return Ok(hit),
-            Read::Snapshot(version, snapshot) => (version, snapshot),
+            Read::Snapshot(epoch, version, snapshot) => (epoch, version, snapshot),
         };
         let mut result = analyze(snapshot); // No database/cache lock during computation.
         result.revision = version;
         let result = Arc::new(result);
         let published = db.with_conn(|conn| {
-            if revision(conn)? != version {
+            if db.instance_epoch() != epoch || revision(conn)? != version {
                 return Ok(false);
             }
             *db.dependency_analysis
