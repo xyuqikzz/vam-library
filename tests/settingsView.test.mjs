@@ -157,3 +157,63 @@ test('SettingsView verifies saved Hub cookies online and shows valid, expired an
   await settle()
   assert.ok(document.body.textContent.includes('settings.hubVerifyFailed:{"error":"Error: offline"}'))
 })
+
+test('SettingsView checks GitHub releases and displays version diff, plugin sync warning and network errors', async t => {
+  let mode = 'update'
+  mountSettings(t, () => {}, (command) => {
+    if (command === 'check_app_update') {
+      if (mode === 'update') {
+        return {
+          currentVersion: '0.1.4',
+          latestVersion: '0.2.0',
+          hasUpdate: true,
+          releaseName: 'VAM Library v0.2.0',
+          releaseNotes: '修复损坏包并升级 SceneBrowser 1.3.0',
+          releaseUrl: 'https://github.com/xyuqikzz/vam-library/releases/tag/v0.2.0',
+          publishedAt: '2026-12-01T00:00:00Z',
+          bundledPluginVersion: '1.2.0',
+          latestPluginVersion: '1.3.0',
+          pluginUpdateIncluded: true,
+          localPluginNeedsSync: false,
+        }
+      }
+      if (mode === 'latest') {
+        return {
+          currentVersion: '0.2.0',
+          latestVersion: '0.2.0',
+          hasUpdate: false,
+          releaseName: 'v0.2.0',
+          releaseNotes: '',
+          releaseUrl: 'https://github.com/xyuqikzz/vam-library/releases',
+          publishedAt: null,
+          bundledPluginVersion: '1.3.0',
+          latestPluginVersion: null,
+          pluginUpdateIncluded: false,
+          localPluginNeedsSync: true,
+        }
+      }
+      throw new Error('rate limited')
+    }
+    throw new Error(`Unexpected command: ${command}`)
+  })
+  await settle()
+
+  const checkBtn = () => [...document.querySelectorAll('button')].find(btn => btn.textContent.includes('settings.appUpdateCheck'))
+  checkBtn().click()
+  await settle()
+  assert.ok(document.body.textContent.includes('settings.appUpdateAvailable:{"current":"0.1.4","latest":"0.2.0"}'))
+  assert.ok(document.body.textContent.includes('settings.appUpdatePluginSyncVersion:{"version":"1.3.0","current":"1.2.0"}'))
+  assert.ok(document.body.textContent.includes('settings.appUpdateDownload'))
+
+  mode = 'latest'
+  checkBtn().click()
+  await settle()
+  assert.ok(document.body.textContent.includes('settings.appUpdateLatest:{"version":"0.2.0"}'))
+  assert.ok(document.body.textContent.includes('settings.appUpdateLocalPluginNeedsSync:{"version":"1.3.0"}'))
+
+  mode = 'error'
+  checkBtn().click()
+  await settle()
+  assert.ok(document.body.textContent.includes('settings.appUpdateFailed'))
+  assert.ok(document.body.textContent.includes('rate limited'))
+})

@@ -1,3 +1,4 @@
+pub mod app_update;
 pub mod deduplication;
 pub mod dependency;
 pub mod download;

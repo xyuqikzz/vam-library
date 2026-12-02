@@ -154,6 +154,7 @@ pub fn run() {
             commands::settings::save_hub_auth_cookie,
             commands::settings::get_install_context,
             commands::settings::clear_local_database,
+            commands::app_update::check_app_update,
             commands::vam_prefs::read_vam_prefs,
             commands::vam_prefs::save_vam_prefs,
             commands::hub::fetch_hub_package_info,

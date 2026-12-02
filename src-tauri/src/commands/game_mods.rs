@@ -112,6 +112,22 @@ fn hash(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
+/// 返回当前内置 SceneBrowser 插件的版本号（来自内嵌的 scene-browser.json）。
+pub(crate) fn bundled_version() -> String {
+    serde_json::from_str::<Manifest>(MANIFEST)
+        .map(|m| m.version)
+        .unwrap_or_else(|_| "0.0.0".to_string())
+}
+
+/// 检查给定游戏目录中已安装的 SceneBrowser 插件是否需要更新到当前内置版本。
+pub(crate) fn installed_plugin_needs_sync(vam_root: &Path) -> bool {
+    let target = vam_root.join(TARGET);
+    let Ok(bytes) = fs::read(&target) else {
+        return false;
+    };
+    !matches_payload(&bytes, PAYLOAD) && owned(&target, &bytes)
+}
+
 fn matches_payload(bytes: &[u8], payload: &[u8]) -> bool {
     bytes == payload
         || (V1_0_8_SHA256.contains(&hash(payload).as_str())

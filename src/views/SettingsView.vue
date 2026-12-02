@@ -437,7 +437,65 @@
         <div class="about-content">
           <div class="about-row">
             <span class="about-label">{{ $t('settings.version') }}</span>
-            <span class="about-value">{{ appVersion }}</span>
+            <div class="about-version-actions">
+              <span class="about-value">{{ appVersion }}</span>
+              <UiButton
+                type="button"
+                size="sm"
+                variant="secondary"
+                icon="refresh"
+                :loading="checkingAppUpdate"
+                :loading-text="$t('settings.appUpdateChecking')"
+                @click="handleCheckAppUpdate"
+              >
+                {{ $t('settings.appUpdateCheck') }}
+              </UiButton>
+            </div>
+          </div>
+          <div v-if="appUpdateError" class="app-update-box is-error" role="alert">
+            <p class="app-update-title">{{ $t('settings.appUpdateFailed') }}</p>
+            <details class="app-update-details">
+              <summary>{{ $t('cleanup.errorDetails') }}</summary>
+              <p class="app-update-mono">{{ appUpdateError }}</p>
+            </details>
+          </div>
+          <div v-else-if="appUpdateInfo" class="app-update-box" :class="appUpdateInfo.hasUpdate ? 'is-available' : 'is-latest'" role="status">
+            <div class="app-update-head">
+              <strong class="app-update-title">
+                {{
+                  appUpdateInfo.hasUpdate
+                    ? $t('settings.appUpdateAvailable', { current: appUpdateInfo.currentVersion, latest: appUpdateInfo.latestVersion })
+                    : $t('settings.appUpdateLatest', { version: appUpdateInfo.currentVersion })
+                }}
+              </strong>
+              <UiButton
+                v-if="appUpdateInfo.hasUpdate"
+                type="button"
+                size="sm"
+                variant="primary"
+                @click="openUpdateRelease(appUpdateInfo.releaseUrl)"
+              >
+                {{ $t('settings.appUpdateDownload') }}
+              </UiButton>
+            </div>
+            <p v-if="appUpdateInfo.pluginUpdateIncluded" class="app-update-plugin-warning">
+              <Icon name="warning" :size="14" />
+              <span>
+                {{
+                  appUpdateInfo.latestPluginVersion
+                    ? $t('settings.appUpdatePluginSyncVersion', { version: appUpdateInfo.latestPluginVersion, current: appUpdateInfo.bundledPluginVersion })
+                    : $t('settings.appUpdatePluginSync')
+                }}
+              </span>
+            </p>
+            <p v-if="appUpdateInfo.localPluginNeedsSync" class="app-update-plugin-warning">
+              <Icon name="warning" :size="14" />
+              <span>{{ $t('settings.appUpdateLocalPluginNeedsSync', { version: appUpdateInfo.bundledPluginVersion }) }}</span>
+            </p>
+            <details v-if="appUpdateInfo.releaseNotes" class="app-update-details" :open="appUpdateInfo.hasUpdate">
+              <summary>{{ $t('settings.appUpdateNotes') }}</summary>
+              <pre class="app-update-notes">{{ appUpdateInfo.releaseNotes }}</pre>
+            </details>
           </div>
           <div class="about-row">
             <span class="about-label">{{ $t('settings.repository') }}</span>
@@ -798,6 +856,47 @@ async function handleExportPackages() {
     notify.error(t('settings.exportFailed') + ': ' + String(e))
   }
 }
+
+interface AppUpdateInfo {
+  currentVersion: string
+  latestVersion: string
+  hasUpdate: boolean
+  releaseName: string
+  releaseNotes: string
+  releaseUrl: string
+  publishedAt?: string | null
+  bundledPluginVersion: string
+  latestPluginVersion?: string | null
+  pluginUpdateIncluded: boolean
+  localPluginNeedsSync: boolean
+}
+
+const checkingAppUpdate = ref(false)
+const appUpdateInfo = ref<AppUpdateInfo | null>(null)
+const appUpdateError = ref('')
+
+async function handleCheckAppUpdate() {
+  if (checkingAppUpdate.value) return
+  checkingAppUpdate.value = true
+  appUpdateError.value = ''
+  try {
+    appUpdateInfo.value = await invoke<AppUpdateInfo>('check_app_update')
+  } catch (e) {
+    appUpdateInfo.value = null
+    appUpdateError.value = String(e)
+  } finally {
+    checkingAppUpdate.value = false
+  }
+}
+
+async function openUpdateRelease(url: string) {
+  try {
+    const { openUrl } = await import('@tauri-apps/plugin-opener')
+    await openUrl(url)
+  } catch (e) {
+    notify.error(String(e))
+  }
+}
 </script>
 
 <style scoped>
@@ -888,6 +987,80 @@ async function handleExportPackages() {
   font-size: var(--text-sm);
   color: var(--text-primary);
   font-weight: var(--font-medium);
+}
+
+.about-version-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-stack);
+}
+
+.app-update-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-item);
+  margin: var(--space-item) 0 var(--space-stack);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+}
+
+.app-update-box.is-available {
+  background: var(--color-info-bg);
+}
+
+.app-update-box.is-error {
+  background: var(--color-error-bg);
+  color: var(--color-error);
+}
+
+.app-update-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-stack);
+  flex-wrap: wrap;
+}
+
+.app-update-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--font-bold);
+  color: var(--text-primary);
+}
+
+.app-update-box.is-error .app-update-title {
+  color: var(--color-error);
+}
+
+.app-update-plugin-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+}
+
+.app-update-details {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.app-update-notes,
+.app-update-mono {
+  margin: var(--space-item) 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  max-height: 220px;
+  overflow-y: auto;
 }
 
 /* 双类选择器保证覆盖 UiButton 幽灵按钮的文字色 */

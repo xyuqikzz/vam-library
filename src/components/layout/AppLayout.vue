@@ -24,6 +24,32 @@
     </div>
     <AppSidebar />
     <div class="main-area">
+      <div v-if="visibleUpdateBanner" class="app-update-banner" role="status">
+        <div class="app-update-banner-text">
+          <strong>
+            {{ t('settings.appUpdateBanner', { latest: visibleUpdateBanner.latestVersion, current: visibleUpdateBanner.currentVersion }) }}
+          </strong>
+          <span v-if="visibleUpdateBanner.pluginUpdateIncluded" class="app-update-banner-plugin">
+            {{ t('settings.appUpdateBannerPlugin') }}
+          </span>
+        </div>
+        <div class="app-update-banner-actions">
+          <UiButton size="sm" variant="primary" @click="openReleaseDownload(visibleUpdateBanner.releaseUrl)">
+            {{ t('settings.appUpdateDownload') }}
+          </UiButton>
+          <UiButton size="sm" variant="secondary" @click="router.push('/settings')">
+            {{ t('settings.appUpdateViewSettings') }}
+          </UiButton>
+          <UiButton
+            size="sm"
+            variant="ghost"
+            icon="close"
+            icon-only
+            :aria-label="t('settings.appUpdateDismiss')"
+            @click="dismissUpdateBanner(visibleUpdateBanner.latestVersion)"
+          />
+        </div>
+      </div>
       <main class="main-content">
         <router-view v-slot="{ Component, route }">
           <Transition
@@ -50,6 +76,7 @@
 <script setup lang="ts">
 import UiButton from '@/components/ui/UiButton.vue'
 import { computed, onMounted, ref, nextTick, watch } from 'vue'
+import { invoke } from '@tauri-apps/api/core'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/app'
 import { useLocalLibraryStore } from '@/stores/localLibrary'
@@ -73,6 +100,54 @@ const { t } = useI18n()
 const toastEl = ref<InstanceType<typeof Toast> | null>(null)
 const startupError = ref<string | null>(null)
 const startupReady = ref(false)
+interface StartupAppUpdateInfo {
+  currentVersion: string
+  latestVersion: string
+  hasUpdate: boolean
+  releaseUrl: string
+  pluginUpdateIncluded: boolean
+}
+const DISMISSED_UPDATE_KEY = 'vamlibrary:dismissed-app-update'
+const startupUpdateInfo = ref<StartupAppUpdateInfo | null>(null)
+const dismissedUpdateVersion = ref<string>((() => {
+  try {
+    return window.localStorage?.getItem(DISMISSED_UPDATE_KEY) || ''
+  } catch {
+    return ''
+  }
+})())
+const visibleUpdateBanner = computed(() => {
+  const info = startupUpdateInfo.value
+  if (!info || !info.hasUpdate) return null
+  if (dismissedUpdateVersion.value === info.latestVersion) return null
+  return info
+})
+function dismissUpdateBanner(version: string) {
+  dismissedUpdateVersion.value = version
+  try {
+    window.localStorage?.setItem(DISMISSED_UPDATE_KEY, version)
+  } catch {
+    // 忽略受限环境下的 localStorage 写入失败
+  }
+}
+async function openReleaseDownload(url: string) {
+  try {
+    const { openUrl } = await import('@tauri-apps/plugin-opener')
+    await openUrl(url)
+  } catch {
+    router.push('/settings')
+  }
+}
+async function checkStartupAppUpdate() {
+  try {
+    const info = await invoke<StartupAppUpdateInfo>('check_app_update')
+    if (info && info.hasUpdate) {
+      startupUpdateInfo.value = info
+    }
+  } catch {
+    // 启动自动检查仅作非侵入提醒，离线或限流时安静跳过
+  }
+}
 
 const router = useRouter()
 const scrollPositions = ref(new Map<string, {
@@ -211,6 +286,7 @@ function openSettings() {
 }
 
 onMounted(async () => {
+  void checkStartupAppUpdate()
   await bootstrapApp().catch((err) => {
     console.error('Failed to start app:', err)
     startupError.value = String(err)
@@ -230,6 +306,45 @@ onMounted(async () => {
   padding: var(--app-gutter);
   gap: var(--app-gutter);
   overflow: hidden;
+}
+
+.app-update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-stack);
+  flex-wrap: wrap;
+  padding: var(--space-2) var(--space-page-x);
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.app-update-banner-text {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-stack);
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+}
+
+.app-update-banner-plugin {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+  font-size: var(--text-xs);
+  font-weight: var(--font-semibold);
+}
+
+.app-update-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-item);
 }
 
 .startup-error-overlay {
