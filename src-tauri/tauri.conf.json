@@ -5,7 +5,7 @@
   "identifier": "com.vamlibrary.app",
   "build": {
     "beforeDevCommand": "npm run dev",
-    "devUrl": "http://localhost:1420",
+    "devUrl": "http://127.0.0.1:1420",
     "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist"
   },
@@ -24,7 +24,7 @@
     ],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost https://asset.localhost data: https:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost https:; font-src 'self' data:",
-      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost https://asset.localhost data: https:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost https: ws://localhost:1420 ws://localhost:1421; font-src 'self' data:",
+      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost https://asset.localhost data: https:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost https: ws://localhost:1420 ws://localhost:1421 ws://127.0.0.1:1420 ws://127.0.0.1:1421; font-src 'self' data:",
       "assetProtocol": { "enable": true, "scope": ["$APPDATA/thumbnails-v10/**"] }
     }
   },

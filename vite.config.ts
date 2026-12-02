@@ -31,7 +31,8 @@ export default defineConfig(async () => ({
   server: {
     port: 1420,
     strictPort: true,
-    host: host || false,
+    // 固定默认监听 IPv4 环回地址，避免 Windows 下仅监听 [::1] 导致 Tauri dev 探活超时
+    host: host || "127.0.0.1",
     hmr: host
       ? {
           protocol: "ws",
