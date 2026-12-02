@@ -10,18 +10,18 @@
           :placeholder="t('online.updates.searchPlaceholder')"
           :aria-label="t('online.updates.searchPlaceholder')"
         />
-        <select v-model="selectedType" class="updates-select" :aria-label="t('online.updates.allTypes')">
-          <option value="all">{{ t('online.updates.allTypes') }}</option>
-          <option v-for="type in resourceTypeOptions" :key="type" :value="type">
-            {{ t(type === 'other' ? 'packages.filterOther' : `resourceType.${type}`) }}
-          </option>
-        </select>
-        <select v-model="selectedCreator" class="updates-select" :aria-label="t('online.updates.allCreators')">
-          <option value="">{{ t('online.updates.allCreators') }}</option>
-          <option v-for="creator in creatorOptions" :key="creator" :value="creator">
-            {{ creator }}
-          </option>
-        </select>
+        <UiSelect
+          v-model="selectedType"
+          class="updates-select"
+          :options="typeSelectOptions"
+          :aria-label="t('online.updates.allTypes')"
+        />
+        <UiSelect
+          v-model="selectedCreator"
+          class="updates-select"
+          :options="creatorSelectOptions"
+          :aria-label="t('online.updates.allCreators')"
+        />
         <div class="updates-toolbar-actions">
           <UiButton
             v-if="checking"
@@ -204,6 +204,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiInput from '@/components/ui/UiInput.vue'
+import UiSelect from '@/components/ui/UiSelect.vue'
 import UiCheckbox from '@/components/ui/UiCheckbox.vue'
 import UiChip from '@/components/ui/UiChip.vue'
 import UiProgress from '@/components/ui/UiProgress.vue'
@@ -303,6 +304,22 @@ const creatorOptions = computed(() => {
   }
   return [...creators].sort((a, b) => a.localeCompare(b))
 })
+
+const typeSelectOptions = computed(() => [
+  { value: 'all', label: t('online.updates.allTypes') },
+  ...resourceTypeOptions.map(type => ({
+    value: type,
+    label: t(type === 'other' ? 'packages.filterOther' : `resourceType.${type}`),
+  })),
+])
+
+const creatorSelectOptions = computed(() => [
+  { value: '', label: t('online.updates.allCreators') },
+  ...creatorOptions.value.map(creator => ({
+    value: creator,
+    label: creator,
+  })),
+])
 
 const filteredUpdates = computed(() => {
   const list = checkResult.value?.updates || []

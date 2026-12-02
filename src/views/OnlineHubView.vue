@@ -25,43 +25,37 @@
       </template>
       <template v-if="activeHubTab === 'browse'" #filters>
         <div class="hub-filters">
-        <!-- Pricing Filter -->
+        <!-- 价格筛选 -->
         <div class="filter-group">
-          <select v-model="selectedPricing" class="hub-select" @change="resetAndSearch">
-            <option value="free">{{ t('online.filters.free') }}</option>
-            <option value="all">{{ t('online.filters.allPricing') }}</option>
-            <option value="premium">{{ t('online.filters.premium') }}</option>
-          </select>
+          <UiSelect
+            v-model="selectedPricing"
+            class="hub-filter-select"
+            :options="pricingOptions"
+            :aria-label="t('online.filters.allPricing')"
+            @change="resetAndSearch"
+          />
         </div>
 
-        <!-- Category Select -->
+        <!-- 类型筛选 -->
         <div class="filter-group">
-          <select v-model="selectedCategory" class="hub-select" @change="resetAndSearch">
-            <option value="">{{ t('online.filters.allCategories') }}</option>
-            <option value="Scenes">{{ t('online.types.scenes') }}</option>
-            <option value="Looks">{{ t('online.types.looks') }}</option>
-            <option value="Clothing">{{ t('online.types.clothing') }}</option>
-            <option value="Hairstyles">{{ t('online.types.hair') }}</option>
-            <option value="Plugins + Scripts">{{ t('online.types.plugins') }}</option>
-            <option value="Morphs">{{ t('online.types.morphs') }}</option>
-            <option value="Assets + Accessories">{{ t('online.types.assets') }}</option>
-            <option value="Toolkits + Templates">{{ t('online.types.toolkits') }}</option>
-            <option value="Audio">{{ t('online.types.audio') }}</option>
-          </select>
+          <UiSelect
+            v-model="selectedCategory"
+            class="hub-filter-select"
+            :options="categoryOptions"
+            :aria-label="t('online.filters.allCategories')"
+            @change="resetAndSearch"
+          />
         </div>
 
-        <!-- Sorting Select -->
+        <!-- 排序方式 -->
         <div class="filter-group">
-          <select v-model="selectedSort" class="hub-select" @change="resetAndSearch">
-            <option value="last_update">{{ t('online.sort.lastUpdate') }}</option>
-            <option value="resource_date">{{ t('online.sort.resourceDate') }}</option>
-            <option value="reaction_score">{{ t('online.sort.reactionScore') }}</option>
-            <option value="download_count">{{ t('online.sort.downloads') }}</option>
-            <option value="rating_weighted">{{ t('online.sort.rating') }}</option>
-            <option value="rating_count">{{ t('online.sort.ratingCount') }}</option>
-            <option value="title">{{ t('online.sort.title') }}</option>
-            <option value="username">{{ t('online.sort.creator') }}</option>
-          </select>
+          <UiSelect
+            v-model="selectedSort"
+            class="hub-filter-select"
+            :options="sortOptions"
+            :aria-label="t('online.sort.lastUpdate')"
+            @change="resetAndSearch"
+          />
         </div>
 
         </div>
@@ -638,6 +632,7 @@ import UiButton from '@/components/ui/UiButton.vue'
 import UiInput from '@/components/ui/UiInput.vue'
 import UiCheckbox from '@/components/ui/UiCheckbox.vue'
 import UiSegmented from '@/components/ui/UiSegmented.vue'
+import UiSelect from '@/components/ui/UiSelect.vue'
 import HubUpdatesPanel from '@/components/HubUpdatesPanel.vue'
 import Icon from '@/components/ui/Icon.vue'
 import { parseSizeValue as parseSizeStringToBytes } from '@/utils/bytes'
@@ -664,6 +659,34 @@ const activeHubTab = ref('browse')
 const hubTabOptions = computed(() => [
   { value: 'browse', label: t('online.tabs.browse') },
   { value: 'updates', label: t('online.tabs.updates') },
+])
+// 在线资源筛选与排序下拉选项（随语言实时联动）
+const pricingOptions = computed(() => [
+  { value: 'free', label: t('online.filters.free') },
+  { value: 'all', label: t('online.filters.allPricing') },
+  { value: 'premium', label: t('online.filters.premium') },
+])
+const categoryOptions = computed(() => [
+  { value: '', label: t('online.filters.allCategories') },
+  { value: 'Scenes', label: t('online.types.scenes') },
+  { value: 'Looks', label: t('online.types.looks') },
+  { value: 'Clothing', label: t('online.types.clothing') },
+  { value: 'Hairstyles', label: t('online.types.hair') },
+  { value: 'Plugins + Scripts', label: t('online.types.plugins') },
+  { value: 'Morphs', label: t('online.types.morphs') },
+  { value: 'Assets + Accessories', label: t('online.types.assets') },
+  { value: 'Toolkits + Templates', label: t('online.types.toolkits') },
+  { value: 'Audio', label: t('online.types.audio') },
+])
+const sortOptions = computed(() => [
+  { value: 'last_update', label: t('online.sort.lastUpdate') },
+  { value: 'resource_date', label: t('online.sort.resourceDate') },
+  { value: 'reaction_score', label: t('online.sort.reactionScore') },
+  { value: 'download_count', label: t('online.sort.downloads') },
+  { value: 'rating_weighted', label: t('online.sort.rating') },
+  { value: 'rating_count', label: t('online.sort.ratingCount') },
+  { value: 'title', label: t('online.sort.title') },
+  { value: 'username', label: t('online.sort.creator') },
 ])
 
 const { vamRootPath } = storeToRefs(appStore)
@@ -1592,10 +1615,18 @@ function hubCardType(type: string) { const key = getTypeBadgeClass(type); const 
   gap: var(--space-item);
 }
 
+.hub-filter-select {
+  min-width: 148px;
+}
+
 @media (max-width: 600px) {
   .hub-filters {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .hub-filter-select {
+    width: 100%;
   }
 }
 

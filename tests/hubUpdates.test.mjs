@@ -113,6 +113,22 @@ test('hub updates panel checks updates, filters by type/creator, ignores and que
   const rowNames = () => [...document.querySelectorAll('.update-name')].map(el => el.textContent)
   assert.deepEqual(rowNames(), ['Look', 'Dress'])
   assert.match(document.querySelector('.update-pinned-note').textContent, /User\.Scene\.1/)
+  // 确认更新检测面板使用自定义 UiSelect，不再使用原生 <select>
+  assert.equal(document.querySelectorAll('select').length, 0)
+  const typeTrigger = document.querySelectorAll('.updates-select .ui-select-trigger')[0]
+  typeTrigger.click()
+  await nextTick(); await nextTick()
+  const appearanceOpt = [...document.querySelectorAll('.ui-select-panel .ui-select-option')].find(el => el.textContent.includes('resourceType.appearance'))
+  assert.ok(appearanceOpt)
+  appearanceOpt.click()
+  await nextTick()
+  assert.deepEqual(rowNames(), ['Look'])
+  typeTrigger.click()
+  await nextTick(); await nextTick()
+  const allTypesOpt = [...document.querySelectorAll('.ui-select-panel .ui-select-option')].find(el => el.textContent.includes('online.updates.allTypes'))
+  allTypesOpt.click()
+  await nextTick()
+  assert.deepEqual(rowNames(), ['Look', 'Dress'])
 
   // 忽略 Bob.Dress v4
   findBtn('online.updates.ignoreVersion{"version":4}').click()

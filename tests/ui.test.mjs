@@ -13,6 +13,7 @@ const { createApp, h, nextTick, ref } = await import('vue')
 const load = componentLoader({ 'vue-i18n': moduleUrl('export const useI18n = () => ({ t: key => key })') })
 const { default: UiModal } = await import(load('src/components/ui/UiModal.vue'))
 const { default: UiMenu } = await import(load('src/components/ui/UiMenu.vue'))
+const { default: UiSelect } = await import(load('src/components/ui/UiSelect.vue'))
 const { default: UiInspector } = await import(load('src/components/ui/UiInspector.vue'))
 const { default: Toast } = await import(load('src/components/common/Toast.vue'))
 const { default: PackageCard } = await import(load('src/components/packages/PackageCard.vue'))
@@ -185,4 +186,63 @@ test('package cards show recovered version text without inventing v0', async () 
     await nextTick()
     assert.match(document.querySelector('#app').textContent, /latest/)
   } finally { app.unmount() }
+})
+
+test('custom select opens listbox, supports keyboard navigation, emits change only on value change and restores focus on Escape', async t => {
+  const value = ref('free')
+  const changes = []
+  const options = [
+    { value: 'free', label: '免费' },
+    { value: 'disabled', label: '不可用', disabled: true },
+    { value: 'all', label: '全部价格' },
+    { value: 'premium', label: '付费' },
+  ]
+  const app = createApp({
+    render: () => h(UiSelect, {
+      modelValue: value.value,
+      options,
+      ariaLabel: '价格筛选',
+      'onUpdate:modelValue': v => { value.value = v },
+      onChange: v => changes.push(v),
+    }),
+  })
+  app.mount('#app')
+  t.after(() => app.unmount())
+
+  const trigger = document.querySelector('.ui-select-trigger')
+  assert.equal(trigger.textContent.trim(), '免费')
+  assert.equal(document.querySelector('.ui-select-panel'), null)
+
+  // 点击展开后默认聚焦当前选中项
+  trigger.click()
+  await nextTick(); await nextTick()
+  assert.ok(document.querySelector('.ui-select-panel[role="listbox"]'))
+  assert.equal(document.activeElement.textContent.trim(), '免费')
+
+  // 向下方向键应跳过禁用项，直接到「全部价格」
+  key(document.activeElement, 'ArrowDown')
+  assert.equal(document.activeElement.textContent.trim(), '全部价格')
+  document.activeElement.click()
+  await nextTick()
+  assert.equal(value.value, 'all')
+  assert.deepEqual(changes, ['all'])
+  assert.equal(document.querySelector('.ui-select-panel'), null)
+  assert.equal(document.activeElement, trigger)
+
+  // 再次打开并点同一项不应重复触发 change
+  trigger.click()
+  await nextTick(); await nextTick()
+  assert.equal(document.activeElement.textContent.trim(), '全部价格')
+  document.activeElement.click()
+  await nextTick()
+  assert.deepEqual(changes, ['all'])
+
+  // 键盘打开后按 Escape 关闭并归还焦点到触发器
+  key(trigger, 'ArrowDown')
+  await nextTick(); await nextTick()
+  assert.ok(document.querySelector('.ui-select-panel'))
+  key(document.activeElement, 'Escape')
+  await nextTick()
+  assert.equal(document.querySelector('.ui-select-panel'), null)
+  assert.equal(document.activeElement, trigger)
 })
