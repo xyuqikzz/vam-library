@@ -12,6 +12,7 @@ import { computed, onMounted, onUnmounted, onActivated, onDeactivated, ref, watc
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { storeToRefs } from 'pinia'
+import { invoke } from '@tauri-apps/api/core'
 import { useAppStore } from '@/stores/app'
 import { useLocalLibraryStore } from '@/stores/localLibrary'
 import { useFavoritesStore } from '@/stores/favorites'
@@ -318,33 +319,167 @@ const folderAnchor = ref<HTMLElement | null>(null)
 const tagAnchor = ref<HTMLElement | null>(null)
 const sortAnchor = ref<HTMLElement | null>(null)
 const issuesOnly = ref(false)
+const missingDepsOnly = ref(false)
 const favoritesOnly = ref(false)
 const disabledOnly = ref(false)
+const sizeRange = ref<'all' | 'under10' | '10to100' | '100to500' | 'over500'>('all')
+const currentPage = ref(1)
+const pageSize = ref(100)
+
+interface PackagePageResult {
+  items: PackageDisplayItem[]
+  total: number
+  page: number
+  pageSize: number
+  totalLibraryCount: number
+  totalSizeBytes: number
+  disabledCount: number
+  typeCounts: Record<string, number>
+  tagCounts: Record<string, number>
+  usedFts: boolean
+}
+
+const serverPage = ref<PackagePageResult | null>(null)
+let pageQuerySeq = 0
+let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null
+
 const favorites = useFavoritesStore()
 const favoritePackageCount = computed(() => packages.value.filter(pkg => favorites.countFor(pkg.id) > 0).length)
-const disabledPackageCount = computed(() => packages.value.filter(pkg => pkg.enabled === false).length)
+const disabledPackageCount = computed(() => serverPage.value?.disabledCount ?? packages.value.filter(pkg => pkg.enabled === false).length)
 const missingCounts = computed(() => { const result: Record<string, number> = {}; for (const item of localLibraryStore.missingDependencies) result[item.package_id] = (result[item.package_id] || 0) + 1; return result })
+const missingDepPackageCount = computed(() => Object.keys(missingCounts.value).length)
 const problemIds = computed(() => new Set([...Object.keys(missingCounts.value), ...localLibraryStore.corruptedPackages.map(item => item.package_id)]))
-const displayPackages = computed(() => sortedPackages.value.filter(item =>
-  (!issuesOnly.value || problemIds.value.has(item.id))
-  && (!favoritesOnly.value || favorites.countFor(item.id) > 0)
-  && (!disabledOnly.value || item.enabled === false)))
-const emptyTitle = computed(() => t(favoritesOnly.value && !favoritePackageCount.value ? 'ui.noFavoritePackages' : packages.value.length ? 'ui.noMatchingPackages' : 'packages.noPackages'))
-const emptyDescription = computed(() => t(favoritesOnly.value && !favoritePackageCount.value ? 'ui.noFavoritePackagesHelp' : packages.value.length ? 'ui.noMatchingPackagesHelp' : 'packages.noPackagesDesc'))
-function clearFilters() { favoritesOnly.value = false; issuesOnly.value = false; disabledOnly.value = false; selectedType.value = 'all'; selectedFolder.value = ''; selectedTag.value = ''; packageNameQuery.value = ''; appStore.searchQuery = '' }
+
+function sizeRangeBounds(): { minSizeBytes: number | null; maxSizeBytes: number | null } {
+  const mb = 1024 * 1024
+  switch (sizeRange.value) {
+    case 'under10':
+      return { minSizeBytes: null, maxSizeBytes: 10 * mb - 1 }
+    case '10to100':
+      return { minSizeBytes: 10 * mb, maxSizeBytes: 100 * mb - 1 }
+    case '100to500':
+      return { minSizeBytes: 100 * mb, maxSizeBytes: 500 * mb - 1 }
+    case 'over500':
+      return { minSizeBytes: 500 * mb, maxSizeBytes: null }
+    default:
+      return { minSizeBytes: null, maxSizeBytes: null }
+  }
+}
+
+async function fetchServerPage() {
+  const seq = ++pageQuerySeq
+  const combinedSearch = [packageNameQuery.value.trim(), searchQuery.value.trim()].filter(Boolean).join(' ')
+  const { minSizeBytes, maxSizeBytes } = sizeRangeBounds()
+  const packageIdsFilter = favoritesOnly.value
+    ? packages.value.filter(pkg => favorites.countFor(pkg.id) > 0).map(pkg => pkg.id)
+    : null
+  try {
+    const result = await invoke<PackagePageResult>('query_packages_page', {
+      query: {
+        search: combinedSearch || null,
+        resourceType: selectedType.value,
+        folderPrefix: selectedFolder.value || null,
+        vamRoot: vamRootPath.value || null,
+        tag: selectedTag.value || null,
+        enabled: disabledOnly.value ? false : null,
+        minSizeBytes,
+        maxSizeBytes,
+        missingDepsOnly: missingDepsOnly.value,
+        issuesOnly: issuesOnly.value,
+        packageIdsFilter,
+        sortBy: sortBy.value,
+        page: currentPage.value,
+        pageSize: pageSize.value,
+      },
+    })
+    if (seq === pageQuerySeq) {
+      serverPage.value = result
+    }
+  } catch {
+    if (seq === pageQuerySeq) {
+      serverPage.value = null
+    }
+  }
+}
+
+function scheduleServerPage(debounced = false) {
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer)
+    searchDebounceTimer = null
+  }
+  if (debounced) {
+    searchDebounceTimer = setTimeout(() => {
+      searchDebounceTimer = null
+      void fetchServerPage()
+    }, 180)
+  } else {
+    void fetchServerPage()
+  }
+}
+
+watch(
+  [selectedType, selectedFolder, selectedTag, sortBy, issuesOnly, missingDepsOnly, favoritesOnly, disabledOnly, sizeRange],
+  () => {
+    currentPage.value = 1
+    scheduleServerPage(false)
+  },
+)
+watch([packageNameQuery, searchQuery], () => {
+  currentPage.value = 1
+  scheduleServerPage(true)
+})
+watch([packages, vamRootPath], () => {
+  scheduleServerPage(false)
+})
+
+function handlePageChange(nextPage: number) {
+  currentPage.value = nextPage
+  scheduleServerPage(false)
+}
+
+function handlePageSizeChange(nextSize: number) {
+  pageSize.value = nextSize
+  currentPage.value = 1
+  scheduleServerPage(false)
+}
+
+const localDisplayPackages = computed(() => {
+  const { minSizeBytes, maxSizeBytes } = sizeRangeBounds()
+  return sortedPackages.value.filter(item =>
+    (!issuesOnly.value || problemIds.value.has(item.id))
+    && (!missingDepsOnly.value || Boolean(missingCounts.value[item.id]))
+    && (!favoritesOnly.value || favorites.countFor(item.id) > 0)
+    && (!disabledOnly.value || item.enabled === false)
+    && (minSizeBytes === null || item.size_bytes >= minSizeBytes)
+    && (maxSizeBytes === null || item.size_bytes <= maxSizeBytes))
+})
+
+const displayPackages = computed(() => serverPage.value ? serverPage.value.items : localDisplayPackages.value)
+const displayTotalCount = computed(() => serverPage.value ? serverPage.value.total : localDisplayPackages.value.length)
+const libraryTotalCount = computed(() => serverPage.value?.totalLibraryCount ?? packages.value.length)
+const libraryTotalSizeBytes = computed(() => serverPage.value?.totalSizeBytes ?? packages.value.reduce((sum, item) => sum + item.size_bytes, 0))
+
+const emptyTitle = computed(() => t(favoritesOnly.value && !favoritePackageCount.value ? 'ui.noFavoritePackages' : libraryTotalCount.value ? 'ui.noMatchingPackages' : 'packages.noPackages'))
+const emptyDescription = computed(() => t(favoritesOnly.value && !favoritePackageCount.value ? 'ui.noFavoritePackagesHelp' : libraryTotalCount.value ? 'ui.noMatchingPackagesHelp' : 'packages.noPackagesDesc'))
+function clearFilters() { favoritesOnly.value = false; issuesOnly.value = false; missingDepsOnly.value = false; disabledOnly.value = false; sizeRange.value = 'all'; selectedType.value = 'all'; selectedFolder.value = ''; selectedTag.value = ''; packageNameQuery.value = ''; appStore.searchQuery = ''; currentPage.value = 1 }
 const latestScanTime = computed(() => packages.value.reduce((latest, item) => Math.max(latest, Date.parse(item.scan_time) || 0), 0))
-const packageSubtitle = computed(() => [t('ui.total', { count: packages.value.length }), formatSize(packages.value.reduce((sum, item) => sum + item.size_bytes, 0)), latestScanTime.value ? t('ui.synced', { minutes: Math.max(0, Math.floor((Date.now() - latestScanTime.value) / 60000)) }) : t('ui.notSynced')])
+const packageSubtitle = computed(() => [t('ui.total', { count: libraryTotalCount.value }), formatSize(libraryTotalSizeBytes.value), latestScanTime.value ? t('ui.synced', { minutes: Math.max(0, Math.floor((Date.now() - latestScanTime.value) / 60000)) }) : t('ui.notSynced')])
 const viewOptions = computed(() => [{ value: 'large-card', label: t('packages.cardView'), icon: 'grid' as const }, { value: 'list', label: t('packages.listView'), icon: 'list' as const }])
 const sortItems = computed<MenuItem[]>(() => [['name', 'packages.sortByName'], ['size', 'packages.sortBySize'], ['creator', 'packages.sortByCreator'], ['created', 'packages.sortByCreatedTime'], ['imported', 'packages.sortByImportTime']].map(([value, label]) => ({ value, label: t(label), checked: sortBy.value === value })))
 const tagItems = computed<MenuItem[]>(() => [
-  { value: '', label: `${t('packages.tagFilterAll')} (${packages.value.length})`, checked: selectedTag.value === '' },
+  { value: '', label: `${t('packages.tagFilterAll')} (${libraryTotalCount.value})`, checked: selectedTag.value === '' },
   ...availableTags.value.map(tag => ({
     value: tag,
-    label: `${tag} (${tagCounts.value.get(tag) || 0})`,
+    label: `${tag} (${serverPage.value?.tagCounts?.[tag] ?? tagCounts.value.get(tag) ?? 0})`,
     checked: selectedTag.value === tag,
   })),
 ])
-function typeCount(type: string) { return type === 'all' ? packages.value.length : packages.value.filter(pkg => pkg.resource_types.includes(type)).length }
+function typeCount(type: string) {
+  if (serverPage.value?.typeCounts && type in serverPage.value.typeCounts) {
+    return serverPage.value.typeCounts[type]
+  }
+  return type === 'all' ? packages.value.length : packages.value.filter(pkg => pkg.resource_types.includes(type)).length
+}
 function openFolders(event: MouseEvent) { folderAnchor.value = event.currentTarget as HTMLElement; isFolderPanelOpen.value = !isFolderPanelOpen.value }
 function openTags(event: MouseEvent) { tagAnchor.value = event.currentTarget as HTMLElement; tagMenuOpen.value = !tagMenuOpen.value }
 function openSort(event: MouseEvent) { sortAnchor.value = event.currentTarget as HTMLElement; sortMenuOpen.value = !sortMenuOpen.value }
@@ -356,10 +491,19 @@ function handleTagsChanged(packageId: string, tags: string[]) {
 }
 function setView(value: string) { if (value === 'large-card' || value === 'small-card' || value === 'list') viewMode.value = value }
 function focusSearch(event: KeyboardEvent) { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); searchInput.value?.focus() } }
-onMounted(() => window.addEventListener('keydown', focusSearch))
+onMounted(() => {
+  window.addEventListener('keydown', focusSearch)
+  void fetchServerPage()
+})
 onActivated(() => window.addEventListener('keydown', focusSearch))
 onDeactivated(() => window.removeEventListener('keydown', focusSearch))
-onUnmounted(() => window.removeEventListener('keydown', focusSearch))
+onUnmounted(() => {
+  window.removeEventListener('keydown', focusSearch)
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer)
+    searchDebounceTimer = null
+  }
+})
 </script>
 <template>
   <div class="packages-view">
@@ -444,12 +588,26 @@ onUnmounted(() => window.removeEventListener('keydown', focusSearch))
           <UiChip :selected="issuesOnly" :count="problemIds.size" @click="issuesOnly = !issuesOnly">
             {{ t('ui.issues') }}
           </UiChip>
+          <UiChip :selected="missingDepsOnly" :count="missingDepPackageCount" class="missing-deps-filter-chip" @click="missingDepsOnly = !missingDepsOnly">
+            {{ t('packages.missingDepsOnly') }}
+          </UiChip>
           <UiChip :selected="favoritesOnly" :count="favoritePackageCount" :title="favorites.error ? t('ui.loadFailed', { error: favorites.error }) : undefined" @click="favoritesOnly = !favoritesOnly">
             {{ t('ui.favorite') }}
           </UiChip>
           <UiChip :selected="disabledOnly" :count="disabledPackageCount" class="disabled-filter-chip" @click="disabledOnly = !disabledOnly">
             {{ t('profiles.filterDisabled') }}
           </UiChip>
+          <select
+            v-model="sizeRange"
+            class="size-range-select"
+            :aria-label="t('packages.sizeFilterLabel')"
+          >
+            <option value="all">{{ t('packages.sizeFilterAll') }}</option>
+            <option value="under10">{{ t('packages.sizeFilterUnder10') }}</option>
+            <option value="10to100">{{ t('packages.sizeFilter10To100') }}</option>
+            <option value="100to500">{{ t('packages.sizeFilter100To500') }}</option>
+            <option value="over500">{{ t('packages.sizeFilterOver500') }}</option>
+          </select>
         </div>
       </template>
     </PageHeader>
@@ -459,12 +617,18 @@ onUnmounted(() => window.removeEventListener('keydown', focusSearch))
         :view-mode="viewMode"
         :missing-counts="missingCounts"
         :available-tags="availableTags"
-        :result-count-label="t('packages.packagesCount', { count: displayPackages.length })"
+        :server-paged="Boolean(serverPage)"
+        :total-count="displayTotalCount"
+        :page="currentPage"
+        :page-size="pageSize"
+        :result-count-label="t('packages.packagesCount', { count: displayTotalCount })"
         :empty-title="emptyTitle"
         :empty-description="emptyDescription"
         hide-controls
         show-quick-delete
         @update:view-mode="viewMode = $event"
+        @update:page="handlePageChange"
+        @update:page-size="handlePageSizeChange"
         @package-deleted="handlePackageDeleted"
         @tags-change="handleTagsChanged"
         @enabled-change="handlePackageDeleted"
@@ -558,6 +722,13 @@ onUnmounted(() => window.removeEventListener('keydown', focusSearch))
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+.size-range-select {
+  height: var(--control-h-sm);
+  min-width: 128px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control-sm);
+  font-size: var(--text-sm);
 }
 .folder-tree {
   min-width: 260px;

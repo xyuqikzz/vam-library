@@ -29,7 +29,7 @@
     <div class="b2-page-body">
       <div v-if="loading" class="loading-panel glass-panel">{{ $t('statsView.loadingPanel') }}</div>
 
-      <div v-else-if="packages.length === 0" class="empty-panel glass-panel">
+      <div v-else-if="totalPackages === 0" class="empty-panel glass-panel">
         <h2>{{ $t('statsView.empty.title') }}</h2>
         <p>{{ $t('statsView.empty.description') }}</p>
       </div>
@@ -215,12 +215,11 @@ import UiChip from '@/components/ui/UiChip.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import Icon from '@/components/ui/Icon.vue'
 import UiButton from '@/components/ui/UiButton.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
+import { invoke } from '@tauri-apps/api/core'
 import { useAppStore } from '@/stores/app'
-import { useLocalLibraryStore } from '@/stores/localLibrary'
-import type { PackageDisplayItem } from '@/types/package'
 
 interface DirectoryRow {
   name: string
@@ -234,12 +233,28 @@ interface CategoryDefinition {
   color: string
 }
 
+interface LibraryStatisticsResponse {
+  totalPackages: number
+  totalSizeBytes: number
+  averageSizeBytes: number
+  disabledPackages: number
+  directoryRows: DirectoryRow[]
+  categoryRows: { resourceType: string; count: number }[]
+  health: {
+    fileNameIssues: number
+    unknownTypeCount: number
+    emptyContentCount: number
+  }
+  topCreators: { creator: string; count: number }[]
+  sizeDistribution: { label: string; count: number }[]
+}
+
 const { t } = useI18n()
 const appStore = useAppStore()
-const localLibraryStore = useLocalLibraryStore()
 const { vamRootPath } = storeToRefs(appStore)
-const { packages, loading } = storeToRefs(localLibraryStore)
 
+const loading = ref(false)
+const stats = ref<LibraryStatisticsResponse | null>(null)
 const activeTab = ref<'overview' | 'analysis'>('overview')
 
 const categoryDefinitions: CategoryDefinition[] = [
@@ -256,30 +271,21 @@ const categoryDefinitions: CategoryDefinition[] = [
   { type: 'unknown', labelKey: 'statsView.category.uncategorized', color: 'var(--text-secondary)' },
 ]
 
-const totalPackages = computed(() => packages.value.length)
-const totalSizeBytes = computed(() => packages.value.reduce((sum, pkg) => sum + pkg.size_bytes, 0))
-const averageSizeBytes = computed(() => totalPackages.value > 0 ? totalSizeBytes.value / totalPackages.value : 0)
+const totalPackages = computed(() => stats.value?.totalPackages ?? 0)
+const totalSizeBytes = computed(() => stats.value?.totalSizeBytes ?? 0)
+const averageSizeBytes = computed(() => stats.value?.averageSizeBytes ?? 0)
 
-const directoryRows = computed<DirectoryRow[]>(() => {
-  const map = new Map<string, DirectoryRow>()
-  for (const pkg of packages.value) {
-    const name = topLevelDirectory(pkg)
-    if (name === 'AddonPackages') continue
-    const row = map.get(name) || { name, count: 0, sizeBytes: 0 }
-    row.count += 1
-    row.sizeBytes += pkg.size_bytes
-    map.set(name, row)
-  }
-  return [...map.values()]
-    .sort((a, b) => b.sizeBytes - a.sizeBytes || a.name.localeCompare(b.name))
-    .slice(0, 10)
-})
+const directoryRows = computed<DirectoryRow[]>(() =>
+  (stats.value?.directoryRows || []).map(row => ({
+    ...row,
+    name: row.name === '__other__' ? t('statsView.storage.otherLocation') : row.name,
+  })),
+)
 
 const categoryRows = computed(() => {
   const counts = new Map<string, number>()
-  for (const pkg of packages.value) {
-    const type = primaryType(pkg)
-    counts.set(type, (counts.get(type) || 0) + 1)
+  for (const row of stats.value?.categoryRows || []) {
+    counts.set(row.resourceType, row.count)
   }
 
   return categoryDefinitions
@@ -308,9 +314,9 @@ const categoryDonutGradient = computed(() => {
   return `conic-gradient(${segments.join(', ')})`
 })
 
-const fileNameIssueCount = computed(() => packages.value.filter(pkg => normalizedBaseName(pkg.file_path) !== `${pkg.id.toLowerCase()}.var`).length)
-const unknownTypeCount = computed(() => packages.value.filter(pkg => primaryType(pkg) === 'unknown').length)
-const emptyContentCount = computed(() => packages.value.filter(pkg => pkg.content_count <= 0).length)
+const fileNameIssueCount = computed(() => stats.value?.health.fileNameIssues ?? 0)
+const unknownTypeCount = computed(() => stats.value?.health.unknownTypeCount ?? 0)
+const emptyContentCount = computed(() => stats.value?.health.emptyContentCount ?? 0)
 const totalHealthIssues = computed(() => fileNameIssueCount.value + unknownTypeCount.value + emptyContentCount.value)
 const healthIssueRate = computed(() => totalPackages.value > 0 ? totalHealthIssues.value / totalPackages.value : 0)
 const healthRingStyle = computed(() => ({
@@ -337,87 +343,48 @@ const healthItems = computed(() => [
   },
 ])
 
-const authorTopRows = computed(() => {
-  const map = new Map<string, number>()
-  for (const pkg of packages.value) {
-    const creator = pkg.creator || t('statsView.creators.unknown')
-    map.set(creator, (map.get(creator) || 0) + 1)
-  }
+const authorTopRows = computed(() =>
+  (stats.value?.topCreators || []).map(item => ({
+    creator: item.creator || t('statsView.creators.unknown'),
+    count: item.count,
+    percent: totalPackages.value > 0 ? item.count / totalPackages.value * 100 : 0,
+  })),
+)
 
-  return [...map.entries()]
-    .map(([creator, count]) => ({
-      creator,
-      count,
-      percent: totalPackages.value > 0 ? count / totalPackages.value * 100 : 0,
-    }))
-    .sort((a, b) => b.count - a.count || a.creator.localeCompare(b.creator))
-    .slice(0, 20)
-})
+const sizeDistributionRows = computed(() =>
+  (stats.value?.sizeDistribution || []).map(bin => ({
+    label: bin.label,
+    count: bin.count,
+    percent: totalPackages.value > 0 ? bin.count / totalPackages.value * 100 : 0,
+  })),
+)
 
-const sizeDistributionRows = computed(() => {
-  const mb = 1024 * 1024
-  const gb = 1024 * mb
-  const bins = [
-    { label: '<1MB', min: 0, max: mb },
-    { label: '1-10MB', min: mb, max: 10 * mb },
-    { label: '10-50MB', min: 10 * mb, max: 50 * mb },
-    { label: '50-100MB', min: 50 * mb, max: 100 * mb },
-    { label: '100-500MB', min: 100 * mb, max: 500 * mb },
-    { label: '500MB-1GB', min: 500 * mb, max: gb },
-    { label: '≥1GB', min: gb, max: Number.POSITIVE_INFINITY },
-  ]
-
-  return bins.map((bin) => {
-    const count = packages.value.filter(pkg => pkg.size_bytes >= bin.min && pkg.size_bytes < bin.max).length
-    return {
-      label: bin.label,
-      count,
-      percent: totalPackages.value > 0 ? count / totalPackages.value * 100 : 0,
-    }
-  })
-})
-
-onMounted(async () => {
-  await localLibraryStore.ensureLoaded()
-})
+let loadSeq = 0
 
 async function loadPackages() {
-  await localLibraryStore.refreshAll('refreshing')
-}
-
-function topLevelDirectory(pkg: PackageDisplayItem): string {
-  const normalizedPath = normalizeSlashes(pkg.file_path)
-  const root = vamRootPath.value ? normalizeSlashes(`${vamRootPath.value}/AddonPackages`) : ''
-  if (root && normalizedPath.toLowerCase().startsWith(`${root.toLowerCase()}/`)) {
-    const relativePath = normalizedPath.slice(root.length).replace(/^\/+/, '')
-    const segments = relativePath.split('/').filter(Boolean)
-    return segments.length > 1 ? segments[0] : 'AddonPackages'
+  const seq = ++loadSeq
+  loading.value = true
+  try {
+    const response = await invoke<LibraryStatisticsResponse>('get_library_statistics', {
+      vamRoot: vamRootPath.value || null,
+    })
+    if (seq === loadSeq) {
+      stats.value = response
+    }
+  } catch (err) {
+    console.error('Failed to load SQL library statistics:', err)
+  } finally {
+    if (seq === loadSeq) loading.value = false
   }
-
-  const marker = '/AddonPackages/'
-  const markerIndex = normalizedPath.toLowerCase().lastIndexOf(marker.toLowerCase())
-  if (markerIndex >= 0) {
-    const relativePath = normalizedPath.slice(markerIndex + marker.length)
-    const segments = relativePath.split('/').filter(Boolean)
-    return segments.length > 1 ? segments[0] : 'AddonPackages'
-  }
-
-  return t('statsView.storage.otherLocation')
 }
 
-function primaryType(pkg: PackageDisplayItem): string {
-  const type = pkg.resource_types[0]
-  if (!type) return 'unknown'
-  return categoryDefinitions.some(item => item.type === type) ? type : 'unknown'
-}
+onMounted(() => {
+  void loadPackages()
+})
 
-function normalizedBaseName(path: string): string {
-  return normalizeSlashes(path).split('/').pop()?.toLowerCase() || ''
-}
-
-function normalizeSlashes(path: string): string {
-  return path.replace(/\\/g, '/').replace(/\/+$/, '')
-}
+watch(vamRootPath, () => {
+  void loadPackages()
+})
 
 function healthPercent(count: number): number {
   if (count <= 0) return 0

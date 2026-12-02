@@ -84,13 +84,12 @@ pub fn indexed_package_paths(
     let mut seen = HashSet::new();
     let ids: Vec<_> = package_ids.iter().filter(|id| seen.insert(id.as_str())).collect();
     if ids.is_empty() { return Ok(HashMap::new()); }
-    db.with_conn_timed("thumbnails.db_wait", |conn| {
+    db.with_read_conn_timed("thumbnails.db_wait", |conn| {
         let _timer = crate::services::perf::CommandTimer::new("thumbnails.paths_query");
-        let tx = conn.unchecked_transaction()?;
         let mut paths: HashMap<String, Vec<String>> = HashMap::new();
         for chunk in ids.chunks(400) {
             let placeholders = (1..=chunk.len()).map(|i| format!("?{i}")).collect::<Vec<_>>().join(",");
-            let mut stmt = tx.prepare(&format!(
+            let mut stmt = conn.prepare(&format!(
                 "SELECT id,file_path FROM packages WHERE id IN ({placeholders})
                  UNION ALL
                  SELECT package_id,file_path FROM physical_packages WHERE package_id IN ({placeholders})"

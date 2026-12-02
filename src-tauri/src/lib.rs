@@ -105,6 +105,8 @@ pub fn run() {
             commands::repair::execute_library_repair,
             commands::packages::list_packages,
             commands::packages::get_package_summary,
+            commands::library_query::query_packages_page,
+            commands::library_query::get_library_statistics,
             commands::packages::quick_delete_package,
             commands::packages::open_package_in_explorer,
             commands::packages::open_path_in_explorer,

@@ -9,6 +9,7 @@ pub mod hub;
 pub mod hub_updates;
 pub mod ingestion;
 pub mod library_events;
+pub mod library_query;
 pub mod migration;
 pub mod on_demand;
 pub mod packages;

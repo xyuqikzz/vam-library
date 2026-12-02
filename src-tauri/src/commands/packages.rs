@@ -87,7 +87,7 @@ pub async fn get_dashboard_stats(db: State<'_, Database>) -> Result<DashboardSta
     let analysis = crate::services::dependency_analysis::get(&db).await?;
     let db = db.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        db.with_conn(|conn| Ok(query_dashboard_stats(conn, analysis.missing.len())))
+        db.with_read_conn(|conn| Ok(query_dashboard_stats(conn, analysis.missing.len())))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -205,7 +205,7 @@ fn query_dashboard_stats(conn: &Connection, missing_dependencies: usize) -> Dash
 pub async fn find_corrupted_packages(
     db: State<'_, Database>,
 ) -> Result<Vec<CorruptedPackage>, String> {
-    db.with_conn(|conn| {
+    db.with_read_conn(|conn| {
         let mut stmt = conn
             .prepare(
                 "SELECT file_path, package_id, size_bytes, COALESCE(last_error, '')
@@ -250,7 +250,7 @@ pub async fn list_packages(
     app_handle: AppHandle,
     db: State<'_, Database>,
 ) -> Result<Vec<VarPackageSummary>, String> {
-    let result = db.with_conn(|conn| {
+    let result = db.with_read_conn(|conn| {
         let mut tags_by_package = load_all_package_tags(conn)?;
         let mut stmt = conn
             .prepare(
@@ -343,7 +343,7 @@ pub async fn get_package_summary(
     db: State<'_, Database>,
     package_id: String,
 ) -> Result<Option<VarPackageSummary>, String> {
-    db.with_conn(|conn| {
+    db.with_read_conn(|conn| {
         let mut stmt = conn
             .prepare(
                 "SELECT p.id, p.creator, p.name, p.version, p.file_path, p.size_bytes, p.resource_types,
@@ -506,7 +506,7 @@ fn batch_update_package_tags_in_conn(
 
 #[tauri::command]
 pub async fn list_all_tags(db: State<'_, Database>) -> Result<Vec<String>, String> {
-    db.with_conn(|conn| {
+    db.with_read_conn(|conn| {
         let mut stmt = conn
             .prepare("SELECT DISTINCT tag FROM package_tags ORDER BY tag")
             .map_err(|e| crate::errors::AppError::Database(e.to_string()))?;
@@ -863,7 +863,7 @@ pub async fn list_package_contents(
     db: State<'_, Database>,
     package_id: String,
 ) -> Result<Vec<PackageContentEntry>, String> {
-    db.with_conn(|conn| {
+    db.with_read_conn(|conn| {
         let mut stmt = conn
             .prepare(
                 "SELECT file_path, size_bytes FROM contents

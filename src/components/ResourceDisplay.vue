@@ -49,17 +49,25 @@ const props = withDefaults(
     statusTags?: Record<string, StatusTag[]>
     /** 全局已有标签列表，用于详情页推荐与清理页批量打标。 */
     availableTags?: string[]
+    /** 后端分页受控模式（大库模式由父级提供当前页切片与总数）。 */
+    serverPaged?: boolean
+    totalCount?: number
+    page?: number
+    pageSize?: number
   }>(),
   {
     emptyIcon: 'M12 2L3 7V17L12 22L21 17V7L12 2ZM12 12L21 7M12 12V22M12 12L3 7',
     showQuickDelete: false,
     organizing: false,
     availableTags: () => [],
+    serverPaged: false,
   },
 )
 
 const emit = defineEmits<{
   'update:viewMode': [mode: 'large-card' | 'small-card' | 'list']
+  'update:page': [page: number]
+  'update:pageSize': [size: number]
   'packageDeleted': [result: QuickDeleteResult]
   'tagsChange': [packageId: string, tags: string[]]
   'enabledChange': [packageId: string, enabled: boolean]
@@ -84,23 +92,47 @@ function getVarFileName(pkg: { id: string; file_path?: string } | null): string 
 
 // ── 分页 ─────────────────────────────────────────────────────
 const pageSizes = [50, 100, 200, 400]
-const currentPage = ref(1)
-const pageSize = ref(100)
+const localPage = ref(1)
+const localPageSize = ref(100)
+
+const currentPage = computed({
+  get: () => (props.serverPaged && props.page !== undefined ? props.page : localPage.value),
+  set: (value: number) => {
+    const next = Math.max(1, value)
+    localPage.value = next
+    if (props.serverPaged) emit('update:page', next)
+  },
+})
+
+const pageSize = computed({
+  get: () => (props.serverPaged && props.pageSize !== undefined ? props.pageSize : localPageSize.value),
+  set: (value: number) => {
+    localPageSize.value = value
+    if (props.serverPaged) emit('update:pageSize', value)
+  },
+})
 
 watch(
   () => [props.packages.length, props.viewMode],
-  () => { currentPage.value = 1 },
+  () => {
+    if (!props.serverPaged) localPage.value = 1
+  },
 )
 
-const totalPages = computed(() => Math.max(1, Math.ceil(props.packages.length / pageSize.value)))
+const effectiveTotal = computed(() =>
+  props.serverPaged ? (props.totalCount ?? props.packages.length) : props.packages.length,
+)
+const totalPages = computed(() => Math.max(1, Math.ceil(effectiveTotal.value / pageSize.value)))
 const paginatedPackages = computed(() => {
+  if (props.serverPaged) return props.packages
   const start = (currentPage.value - 1) * pageSize.value
   return props.packages.slice(start, start + pageSize.value)
 })
 const paginationInfo = computed(() => {
+  if (effectiveTotal.value === 0) return '0 / 0'
   const start = (currentPage.value - 1) * pageSize.value + 1
-  const end = Math.min(start + pageSize.value - 1, props.packages.length)
-  return `${start}-${end} / ${props.packages.length}`
+  const end = Math.min(start + paginatedPackages.value.length - 1, effectiveTotal.value)
+  return `${start}-${end} / ${effectiveTotal.value}`
 })
 
 // URLs and negative results are shared across pages; no 50-image eviction loop.

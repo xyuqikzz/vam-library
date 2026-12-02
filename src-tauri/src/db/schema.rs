@@ -169,6 +169,141 @@ CREATE TABLE IF NOT EXISTS profile_state (
 );
 ";
 
+/// SQLite FTS5 全文检索虚表：同时索引包 ID、作者、包名、描述、标签、包内场景名与预设名。
+const CREATE_PACKAGES_FTS_SCHEMA: &str = "
+CREATE VIRTUAL TABLE IF NOT EXISTS packages_fts USING fts5(
+    package_id UNINDEXED,
+    search_id,
+    creator,
+    name,
+    description,
+    tags,
+    scene_names,
+    preset_names,
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_packages_fts_ai
+AFTER INSERT ON packages
+BEGIN
+    DELETE FROM packages_fts WHERE package_id = NEW.id;
+    INSERT INTO packages_fts(package_id, search_id, creator, name, description, tags, scene_names, preset_names)
+    SELECT
+        p.id,
+        replace(p.id, '.', ' '),
+        p.creator,
+        p.name,
+        COALESCE(p.description, ''),
+        COALESCE((SELECT GROUP_CONCAT(pt.tag, ' ') FROM package_tags pt WHERE pt.package_id = p.id), ''),
+        COALESCE((SELECT GROUP_CONCAT(replace(replace(c.file_path, '/', ' '), '_', ' '), ' ') FROM contents c WHERE c.package_id = p.id AND c.resource_type = 'scene'), ''),
+        COALESCE((SELECT GROUP_CONCAT(replace(replace(c.file_path, '/', ' '), '_', ' '), ' ') FROM contents c WHERE c.package_id = p.id AND c.resource_type IN ('appearance', 'clothing', 'hair', 'morph', 'plugin') AND (lower(c.file_path) LIKE '%.vap' OR lower(c.file_path) LIKE '%.vaj' OR lower(c.file_path) LIKE '%.json')), '')
+    FROM packages p
+    WHERE p.id = NEW.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_packages_fts_au
+AFTER UPDATE OF creator, name, description ON packages
+BEGIN
+    DELETE FROM packages_fts WHERE package_id = NEW.id;
+    INSERT INTO packages_fts(package_id, search_id, creator, name, description, tags, scene_names, preset_names)
+    SELECT
+        p.id,
+        replace(p.id, '.', ' '),
+        p.creator,
+        p.name,
+        COALESCE(p.description, ''),
+        COALESCE((SELECT GROUP_CONCAT(pt.tag, ' ') FROM package_tags pt WHERE pt.package_id = p.id), ''),
+        COALESCE((SELECT GROUP_CONCAT(replace(replace(c.file_path, '/', ' '), '_', ' '), ' ') FROM contents c WHERE c.package_id = p.id AND c.resource_type = 'scene'), ''),
+        COALESCE((SELECT GROUP_CONCAT(replace(replace(c.file_path, '/', ' '), '_', ' '), ' ') FROM contents c WHERE c.package_id = p.id AND c.resource_type IN ('appearance', 'clothing', 'hair', 'morph', 'plugin') AND (lower(c.file_path) LIKE '%.vap' OR lower(c.file_path) LIKE '%.vaj' OR lower(c.file_path) LIKE '%.json')), '')
+    FROM packages p
+    WHERE p.id = NEW.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_packages_fts_ad
+AFTER DELETE ON packages
+BEGIN
+    DELETE FROM packages_fts WHERE package_id = OLD.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_package_tags_fts_ai
+AFTER INSERT ON package_tags
+BEGIN
+    DELETE FROM packages_fts WHERE package_id = NEW.package_id;
+    INSERT INTO packages_fts(package_id, search_id, creator, name, description, tags, scene_names, preset_names)
+    SELECT
+        p.id,
+        replace(p.id, '.', ' '),
+        p.creator,
+        p.name,
+        COALESCE(p.description, ''),
+        COALESCE((SELECT GROUP_CONCAT(pt.tag, ' ') FROM package_tags pt WHERE pt.package_id = p.id), ''),
+        COALESCE((SELECT GROUP_CONCAT(replace(replace(c.file_path, '/', ' '), '_', ' '), ' ') FROM contents c WHERE c.package_id = p.id AND c.resource_type = 'scene'), ''),
+        COALESCE((SELECT GROUP_CONCAT(replace(replace(c.file_path, '/', ' '), '_', ' '), ' ') FROM contents c WHERE c.package_id = p.id AND c.resource_type IN ('appearance', 'clothing', 'hair', 'morph', 'plugin') AND (lower(c.file_path) LIKE '%.vap' OR lower(c.file_path) LIKE '%.vaj' OR lower(c.file_path) LIKE '%.json')), '')
+    FROM packages p
+    WHERE p.id = NEW.package_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_package_tags_fts_ad
+AFTER DELETE ON package_tags
+BEGIN
+    DELETE FROM packages_fts WHERE package_id = OLD.package_id;
+    INSERT INTO packages_fts(package_id, search_id, creator, name, description, tags, scene_names, preset_names)
+    SELECT
+        p.id,
+        replace(p.id, '.', ' '),
+        p.creator,
+        p.name,
+        COALESCE(p.description, ''),
+        COALESCE((SELECT GROUP_CONCAT(pt.tag, ' ') FROM package_tags pt WHERE pt.package_id = p.id), ''),
+        COALESCE((SELECT GROUP_CONCAT(replace(replace(c.file_path, '/', ' '), '_', ' '), ' ') FROM contents c WHERE c.package_id = p.id AND c.resource_type = 'scene'), ''),
+        COALESCE((SELECT GROUP_CONCAT(replace(replace(c.file_path, '/', ' '), '_', ' '), ' ') FROM contents c WHERE c.package_id = p.id AND c.resource_type IN ('appearance', 'clothing', 'hair', 'morph', 'plugin') AND (lower(c.file_path) LIKE '%.vap' OR lower(c.file_path) LIKE '%.vaj' OR lower(c.file_path) LIKE '%.json')), '')
+    FROM packages p
+    WHERE p.id = OLD.package_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_contents_fts_ai
+AFTER INSERT ON contents
+WHEN NEW.resource_type = 'scene'
+   OR (NEW.resource_type IN ('appearance', 'clothing', 'hair', 'morph', 'plugin')
+       AND (lower(NEW.file_path) LIKE '%.vap' OR lower(NEW.file_path) LIKE '%.vaj' OR lower(NEW.file_path) LIKE '%.json'))
+BEGIN
+    DELETE FROM packages_fts WHERE package_id = NEW.package_id;
+    INSERT INTO packages_fts(package_id, search_id, creator, name, description, tags, scene_names, preset_names)
+    SELECT
+        p.id,
+        replace(p.id, '.', ' '),
+        p.creator,
+        p.name,
+        COALESCE(p.description, ''),
+        COALESCE((SELECT GROUP_CONCAT(pt.tag, ' ') FROM package_tags pt WHERE pt.package_id = p.id), ''),
+        COALESCE((SELECT GROUP_CONCAT(replace(replace(c.file_path, '/', ' '), '_', ' '), ' ') FROM contents c WHERE c.package_id = p.id AND c.resource_type = 'scene'), ''),
+        COALESCE((SELECT GROUP_CONCAT(replace(replace(c.file_path, '/', ' '), '_', ' '), ' ') FROM contents c WHERE c.package_id = p.id AND c.resource_type IN ('appearance', 'clothing', 'hair', 'morph', 'plugin') AND (lower(c.file_path) LIKE '%.vap' OR lower(c.file_path) LIKE '%.vaj' OR lower(c.file_path) LIKE '%.json')), '')
+    FROM packages p
+    WHERE p.id = NEW.package_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_contents_fts_ad
+AFTER DELETE ON contents
+WHEN OLD.resource_type = 'scene'
+   OR (OLD.resource_type IN ('appearance', 'clothing', 'hair', 'morph', 'plugin')
+       AND (lower(OLD.file_path) LIKE '%.vap' OR lower(OLD.file_path) LIKE '%.vaj' OR lower(OLD.file_path) LIKE '%.json'))
+BEGIN
+    DELETE FROM packages_fts WHERE package_id = OLD.package_id;
+    INSERT INTO packages_fts(package_id, search_id, creator, name, description, tags, scene_names, preset_names)
+    SELECT
+        p.id,
+        replace(p.id, '.', ' '),
+        p.creator,
+        p.name,
+        COALESCE(p.description, ''),
+        COALESCE((SELECT GROUP_CONCAT(pt.tag, ' ') FROM package_tags pt WHERE pt.package_id = p.id), ''),
+        COALESCE((SELECT GROUP_CONCAT(replace(replace(c.file_path, '/', ' '), '_', ' '), ' ') FROM contents c WHERE c.package_id = p.id AND c.resource_type = 'scene'), ''),
+        COALESCE((SELECT GROUP_CONCAT(replace(replace(c.file_path, '/', ' '), '_', ' '), ' ') FROM contents c WHERE c.package_id = p.id AND c.resource_type IN ('appearance', 'clothing', 'hair', 'morph', 'plugin') AND (lower(c.file_path) LIKE '%.vap' OR lower(c.file_path) LIKE '%.vaj' OR lower(c.file_path) LIKE '%.json')), '')
+    FROM packages p
+    WHERE p.id = OLD.package_id;
+END;
+";
+
 /// Index creation statements for query performance
 const CREATE_INDEXES: &str = "
 CREATE INDEX IF NOT EXISTS idx_packages_creator ON packages(creator);
@@ -352,6 +487,10 @@ pub fn create_tables(conn: &Connection) -> Result<(), AppError> {
     conn.execute_batch(CREATE_INDEXES)
         .map_err(|e| AppError::Database(format!("Failed to create indexes: {}", e)))?;
 
+    conn.execute_batch(CREATE_PACKAGES_FTS_SCHEMA)
+        .map_err(|e| AppError::Database(format!("Failed to create packages FTS5 schema: {}", e)))?;
+    ensure_packages_fts_synced(conn)?;
+
     crate::services::dependency_analysis::init_schema(conn)?;
 
     // Record initial migration if not already present
@@ -406,5 +545,30 @@ fn ensure_column(
             column, table, e
         ))
     })?;
+    Ok(())
+}
+
+/// 当旧库升级首次引入 `packages_fts` 时，若与 `packages` 行数不一致则自动全量回填。
+fn ensure_packages_fts_synced(conn: &Connection) -> Result<(), AppError> {
+    let pkg_count: i64 = conn.query_row("SELECT COUNT(*) FROM packages", [], |r| r.get(0))?;
+    let fts_count: i64 = conn.query_row("SELECT COUNT(*) FROM packages_fts", [], |r| r.get(0))?;
+    if pkg_count == fts_count {
+        return Ok(());
+    }
+    conn.execute("DELETE FROM packages_fts", [])?;
+    conn.execute(
+        "INSERT INTO packages_fts(package_id, search_id, creator, name, description, tags, scene_names, preset_names)
+         SELECT
+             p.id,
+             replace(p.id, '.', ' '),
+             p.creator,
+             p.name,
+             COALESCE(p.description, ''),
+             COALESCE((SELECT GROUP_CONCAT(pt.tag, ' ') FROM package_tags pt WHERE pt.package_id = p.id), ''),
+             COALESCE((SELECT GROUP_CONCAT(replace(replace(c.file_path, '/', ' '), '_', ' '), ' ') FROM contents c WHERE c.package_id = p.id AND c.resource_type = 'scene'), ''),
+             COALESCE((SELECT GROUP_CONCAT(replace(replace(c.file_path, '/', ' '), '_', ' '), ' ') FROM contents c WHERE c.package_id = p.id AND c.resource_type IN ('appearance', 'clothing', 'hair', 'morph', 'plugin') AND (lower(c.file_path) LIKE '%.vap' OR lower(c.file_path) LIKE '%.vaj' OR lower(c.file_path) LIKE '%.json')), '')
+         FROM packages p",
+        [],
+    )?;
     Ok(())
 }

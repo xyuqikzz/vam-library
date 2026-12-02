@@ -1,6 +1,6 @@
 pub mod schema;
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -10,6 +10,8 @@ use sha2::{Digest, Sha256};
 
 use crate::errors::AppError;
 use crate::services::resource_files::path_key;
+
+const READ_POOL_MAX_IDLE: usize = 6;
 
 struct MultiInstanceConfig {
     app_data_dir: PathBuf,
@@ -22,11 +24,96 @@ struct DbState {
     multi: Option<MultiInstanceConfig>,
 }
 
-/// Application database wrapper with thread-safe connection access.
+struct ReadPoolInner {
+    db_path: PathBuf,
+    generation: u64,
+    max_idle: usize,
+    idle: VecDeque<Connection>,
+}
+
+struct ReadPool {
+    inner: Mutex<ReadPoolInner>,
+}
+
+impl ReadPool {
+    fn new(db_path: PathBuf, max_idle: usize) -> Self {
+        Self {
+            inner: Mutex::new(ReadPoolInner {
+                db_path,
+                generation: 0,
+                max_idle,
+                idle: VecDeque::with_capacity(max_idle),
+            }),
+        }
+    }
+
+    /// 借出一个只读连接：优先复用当前 generation 的空闲连接，否则在释放池锁后新建并发只读连接。
+    fn checkout(&self) -> Result<(Connection, u64), AppError> {
+        let (path, generation) = {
+            let mut guard = self.inner.lock().map_err(|e| {
+                AppError::Database(format!("Failed to acquire read pool lock: {}", e))
+            })?;
+            if let Some(conn) = guard.idle.pop_front() {
+                return Ok((conn, guard.generation));
+            }
+            (guard.db_path.clone(), guard.generation)
+        };
+        let conn = open_read_connection(&path)?;
+        Ok((conn, generation))
+    }
+
+    /// 归还只读连接：若期间发生多实例切换（generation 改变）或超出上限，直接销毁连接，避免串实例或泄漏句柄。
+    fn checkin(&self, conn: Connection, generation: u64) {
+        if let Ok(mut guard) = self.inner.lock() {
+            if guard.generation == generation && guard.idle.len() < guard.max_idle {
+                guard.idle.push_back(conn);
+                return;
+            }
+        }
+        drop(conn);
+    }
+
+    /// 多实例切换时原子递增 generation、替换路径并关闭清空全部旧实例空闲连接。
+    fn reset_for_path(&self, next_path: PathBuf) -> Result<(), AppError> {
+        let drained: Vec<Connection> = {
+            let mut guard = self.inner.lock().map_err(|e| {
+                AppError::Database(format!("Failed to acquire read pool lock: {}", e))
+            })?;
+            guard.generation = guard.generation.wrapping_add(1);
+            guard.db_path = next_path;
+            guard.idle.drain(..).collect()
+        };
+        drop(drained);
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn pool_stats(&self) -> (u64, usize) {
+        let guard = self.inner.lock().unwrap();
+        (guard.generation, guard.idle.len())
+    }
+}
+
+struct PooledReadGuard<'a> {
+    pool: &'a ReadPool,
+    conn: Option<Connection>,
+    generation: u64,
+}
+
+impl Drop for PooledReadGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(conn) = self.conn.take() {
+            self.pool.checkin(conn, self.generation);
+        }
+    }
+}
+
+/// Application database wrapper with single writer connection and concurrent read-only pool.
 /// Supports both single-file databases (tests) and per-instance isolated databases (app runtime).
 #[derive(Clone)]
 pub struct Database {
     state: Arc<Mutex<DbState>>,
+    read_pool: Arc<ReadPool>,
     instance_epoch: Arc<AtomicU64>,
     pub(crate) dependency_analysis: Arc<crate::services::dependency_analysis::AnalysisCache>,
 }
@@ -38,6 +125,7 @@ impl Database {
         let conn = open_connection(db_path)?;
         Ok(Self {
             state: Arc::new(Mutex::new(DbState { conn, multi: None })),
+            read_pool: Arc::new(ReadPool::new(db_path.to_path_buf(), READ_POOL_MAX_IDLE)),
             instance_epoch: Arc::new(AtomicU64::new(0)),
             dependency_analysis: Arc::default(),
         })
@@ -70,12 +158,14 @@ impl Database {
                     active_key,
                 }),
             })),
+            read_pool: Arc::new(ReadPool::new(db_path, READ_POOL_MAX_IDLE)),
             instance_epoch: Arc::new(AtomicU64::new(0)),
             dependency_analysis: Arc::default(),
         })
     }
 
     /// Switch the active database connection to the database belonging to `active_vam_root`.
+    /// Atomically swaps the writer connection and closes/rebuilds the read-only pool.
     /// Returns `Ok(true)` when the underlying database changed, or `Ok(false)` if unchanged.
     pub fn switch_instance(&self, active_vam_root: Option<&str>) -> Result<bool, AppError> {
         let next_key = active_vam_root.and_then(instance_key);
@@ -103,7 +193,9 @@ impl Database {
             }
         }
 
+        // 原子切换写连接与只读连接池，立即释放旧实例的只读连接句柄
         guard.conn = conn;
+        self.read_pool.reset_for_path(db_path)?;
         if let Some(ref mut multi_mut) = guard.multi {
             multi_mut.active_key = next_key;
         }
@@ -168,8 +260,8 @@ impl Database {
         f(&guard.conn)
     }
 
-    /// Execute a closure with a reference to the database connection.
-    /// This acquires the mutex lock for the duration of the closure.
+    /// Execute a closure with a reference to the single writer database connection.
+    /// This acquires the writer mutex lock for the duration of the closure.
     pub fn with_conn<F, T>(&self, f: F) -> Result<T, AppError>
     where
         F: FnOnce(&Connection) -> Result<T, AppError>,
@@ -179,6 +271,44 @@ impl Database {
             .lock()
             .map_err(|e| AppError::Database(format!("Failed to acquire database lock: {}", e)))?;
         f(&guard.conn)
+    }
+
+    /// 使用只读连接池并发执行只读查询（WAL 模式下无需等待写连接锁）。
+    pub fn with_read_conn<F, T>(&self, f: F) -> Result<T, AppError>
+    where
+        F: FnOnce(&Connection) -> Result<T, AppError>,
+    {
+        let (conn, generation) = self.read_pool.checkout()?;
+        let guard = PooledReadGuard {
+            pool: &self.read_pool,
+            conn: Some(conn),
+            generation,
+        };
+        let conn_ref = guard
+            .conn
+            .as_ref()
+            .ok_or_else(|| AppError::Database("Read connection missing".into()))?;
+        f(conn_ref)
+    }
+
+    /// 带耗时统计的并发只读查询。
+    pub(crate) fn with_read_conn_timed<F, T>(&self, label: &'static str, f: F) -> Result<T, AppError>
+    where
+        F: FnOnce(&Connection) -> Result<T, AppError>,
+    {
+        let timer = crate::services::perf::CommandTimer::new(label);
+        let (conn, generation) = self.read_pool.checkout()?;
+        drop(timer);
+        let guard = PooledReadGuard {
+            pool: &self.read_pool,
+            conn: Some(conn),
+            generation,
+        };
+        let conn_ref = guard
+            .conn
+            .as_ref()
+            .ok_or_else(|| AppError::Database("Read connection missing".into()))?;
+        f(conn_ref)
     }
 }
 
@@ -276,6 +406,29 @@ fn open_connection(db_path: &Path) -> Result<Connection, AppError> {
     .map_err(|e| AppError::Database(format!("Failed to configure database pragmas: {}", e)))?;
 
     schema::create_tables(&conn)?;
+    Ok(conn)
+}
+
+fn open_read_connection(db_path: &Path) -> Result<Connection, AppError> {
+    let conn = Connection::open_with_flags(
+        db_path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|e| AppError::Database(format!("Failed to open read-only database connection: {}", e)))?;
+
+    conn.execute_batch(
+        "PRAGMA query_only=ON;\n\
+         PRAGMA busy_timeout=5000;\n\
+         PRAGMA temp_store=MEMORY;\n\
+         PRAGMA cache_size=-32768;\n\
+         PRAGMA mmap_size=268435456;",
+    )
+    .map_err(|e| {
+        AppError::Database(format!(
+            "Failed to configure read-only connection pragmas: {}",
+            e
+        ))
+    })?;
     Ok(conn)
 }
 
@@ -834,6 +987,70 @@ mod multi_instance_tests {
             .unwrap();
         assert_eq!(ids_a, vec!["Auth.OnlyA.1"]);
         assert_eq!(tags_a, vec!["favA"]);
+    }
+
+    #[test]
+    fn read_pool_supports_concurrent_reads_and_resets_cleanly_on_instance_switch() {
+        let dir = TestDir::new();
+        let data = dir.0.join("app_data");
+        let inst_a = dir.0.join("VaM_ReadA");
+        let inst_b = dir.0.join("VaM_ReadB");
+        std::fs::create_dir_all(inst_a.join("AddonPackages")).unwrap();
+        std::fs::create_dir_all(inst_b.join("AddonPackages")).unwrap();
+
+        let db = init_db_for_instance(&data, Some(inst_a.to_str().unwrap())).unwrap();
+        db.with_conn(|c| {
+            insert_pkg(
+                c,
+                "Auth.ReadA.1",
+                inst_a.join("AddonPackages/Auth.ReadA.1.var").to_str().unwrap(),
+                Some("tagReadA"),
+            );
+            Ok(())
+        })
+        .unwrap();
+
+        // 持有写锁的同时验证只读连接池仍能真正并发读取，且强制 query_only 拒绝写操作
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let db_writer = db.clone();
+        let b_writer = Arc::clone(&barrier);
+        let writer_handle = std::thread::spawn(move || {
+            db_writer
+                .with_conn(|_w| {
+                    b_writer.wait();
+                    std::thread::sleep(std::time::Duration::from_millis(40));
+                    Ok(())
+                })
+                .unwrap();
+        });
+        let db_reader = db.clone();
+        let reader_handle = std::thread::spawn(move || {
+            barrier.wait();
+            let count: i64 = db_reader
+                .with_read_conn(|r| {
+                    // 只读连接禁止写操作
+                    assert!(r.execute("DELETE FROM packages", []).is_err());
+                    Ok(r.query_row("SELECT COUNT(*) FROM packages", [], |row| row.get(0))?)
+                })
+                .unwrap();
+            assert_eq!(count, 1);
+        });
+        writer_handle.join().unwrap();
+        reader_handle.join().unwrap();
+
+        let (gen_before, idle_before) = db.read_pool.pool_stats();
+        assert!(idle_before >= 1, "read connection should be pooled after checkout");
+
+        // 切换到实例 B 后，只读池 generation 递增、旧空闲句柄被全部关闭清空，且读到的必须是实例 B 的隔离数据
+        assert!(db.switch_instance(Some(inst_b.to_str().unwrap())).unwrap());
+        let (gen_after, idle_after) = db.read_pool.pool_stats();
+        assert_eq!(gen_after, gen_before + 1);
+        assert_eq!(idle_after, 0, "old instance idle read handles must be drained on switch");
+
+        let count_b: i64 = db
+            .with_read_conn(|r| Ok(r.query_row("SELECT COUNT(*) FROM packages", [], |row| row.get(0))?))
+            .unwrap();
+        assert_eq!(count_b, 0, "read pool must never leak instance A rows into instance B");
     }
 
     #[test]
