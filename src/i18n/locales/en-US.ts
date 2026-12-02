@@ -77,7 +77,7 @@ export default {
     update: 'Update plugin',
     updateAvailable: 'An update is available. Quit the game to update.',
     title: 'VaM helper plugin',
-    description: 'Browse folders and sort by creator, import time or package size in the game, and open scenes straight from this app.',
+    description: 'Browse by folder or app tags, filter and highlight packages with missing dependencies, sort by creator, import time or package size in the game, and open scenes straight from this app.',
     noGame: 'Set your VaM folder first.',
     installed: 'Installed', notInstalled: 'Not installed', refresh: 'Check status', install: 'Install plugin', uninstall: 'Uninstall plugin',
     olderInstalled: 'An older version is installed',

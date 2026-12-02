@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 $output = Join-Path ([IO.Path]::GetTempPath()) ('VamBrowserRules-' + [guid]::NewGuid() + '.exe')
 try {
-    & $compiler /nologo /target:exe "/out:$output" (Join-Path $PSScriptRoot 'BrowserRules.cs') (Join-Path $PSScriptRoot 'BrowserText.cs') (Join-Path $PSScriptRoot 'LaunchProgress.cs') (Join-Path $PSScriptRoot 'ImportTimeIndex.cs') (Join-Path $PSScriptRoot 'SceneLaunchRequest.cs') (Join-Path $PSScriptRoot 'tests/BrowserRulesTests.cs')
+    & $compiler /nologo /target:exe "/out:$output" (Join-Path $PSScriptRoot 'BrowserRules.cs') (Join-Path $PSScriptRoot 'BrowserText.cs') (Join-Path $PSScriptRoot 'LaunchProgress.cs') (Join-Path $PSScriptRoot 'ImportTimeIndex.cs') (Join-Path $PSScriptRoot 'PackageMetaIndex.cs') (Join-Path $PSScriptRoot 'SceneLaunchRequest.cs') (Join-Path $PSScriptRoot 'tests/BrowserRulesTests.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed' }
     & $output
     if ($LASTEXITCODE -ne 0) { throw 'Browser rules tests failed' }

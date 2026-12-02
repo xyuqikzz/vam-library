@@ -171,6 +171,35 @@ class BrowserRulesTests
             Check(BrowserText.Get("folders") == "Browse by folder", "Malformed settings retain last valid language");
             File.Delete(settings); BrowserText.Refresh(settings);
             Check(BrowserText.Get("folders") == "按文件夹浏览", "Missing settings restore default language");
+            Check(BrowserText.Mode("按标签浏览") == "tags" && BrowserText.Mode("✓ Browse by tag") == "tags", "Tag mode resolves in both languages and with checkmark");
+            Check(BrowserText.Mode("仅看缺少依赖") == "missing-deps" && BrowserText.Mode("✓ Missing dependencies only") == "missing-deps", "Missing-deps mode resolves in both languages and with checkmark");
+            Check(BrowserText.FormatMissingBadge(0) == "" && BrowserText.FormatMissingBadge(3) == " [缺 3 依赖]", "Chinese missing badge formatting");
+            BrowserText.English = true;
+            Check(BrowserText.FormatMissingBadge(2) == " [Missing 2 deps]", "English missing badge formatting");
+            BrowserText.English = false;
+
+            // 验证 package-meta.tsv 读取、合并、容错与优雅降级
+            string metaFile = Path.Combine(cleanup, "package-meta.tsv");
+            var metaIndex = new PackageMetaIndex();
+            Check(!metaIndex.Refresh(metaFile, false) && !metaIndex.Available && metaIndex.Count == 0 && metaIndex.MissingCount("A.B.1") == 0, "Missing metadata file gracefully degrades");
+            File.WriteAllText(metaFile, PackageMetaIndex.Header + "\n作者.Scene.1\t收藏,舞蹈,收藏\t2\n作者.scene.1\t精选\t1\nClean.Scene.1\t\t3\n", new System.Text.UTF8Encoding(false));
+            Check(metaIndex.Refresh(metaFile, false) && metaIndex.Available && metaIndex.Count == 2, "Load Unicode package metadata snapshot");
+            Check(metaIndex.HasTag("作者.Scene.1", "收藏") && metaIndex.HasTag("作者.SCENE.1", "精选") && !metaIndex.HasTag("作者.Scene.1", "不存在"), "Case-insensitive tag lookup and duplicate merge");
+            Check(metaIndex.MissingCount("作者.Scene.1") == 2 && metaIndex.MissingCount("Clean.Scene.1") == 3 && metaIndex.MissingCount("Unknown.Scene.1") == 0, "Missing dependency counts match snapshot");
+            Check(metaIndex.AllTags().Length == 3, "Collect all unique sorted tags");
+            Check(!metaIndex.Refresh(metaFile, false), "Unchanged metadata snapshot does not trigger refresh");
+            File.WriteAllText(metaFile, PackageMetaIndex.Header + "\nBroken.Row\tonly-two\n", new System.Text.UTF8Encoding(false));
+            Check(!metaIndex.Refresh(metaFile, true) && metaIndex.Error != null && metaIndex.MissingCount("作者.Scene.1") == 2, "Invalid metadata snapshot retains previous valid data");
+            File.WriteAllText(metaFile, PackageMetaIndex.Header + "\n", new System.Text.UTF8Encoding(false));
+            Check(metaIndex.Refresh(metaFile, true) && metaIndex.Available && metaIndex.Count == 0 && metaIndex.Error == null, "Empty metadata snapshot clears old records and error");
+            File.Delete(metaFile);
+            Check(metaIndex.Refresh(metaFile, false) && !metaIndex.Available && metaIndex.Count == 0, "Deleting metadata file resets availability");
+            foreach (string badMeta in new[] { "wrong header\n", PackageMetaIndex.Header + "\nA.B.1\ttag\t-2\n", PackageMetaIndex.Header + "\nA.B.1\tonly-two\n", PackageMetaIndex.Header + "\n\ttag\t1\n" })
+            {
+                bool failed = false;
+                try { PackageMetaIndex.Parse(badMeta); } catch (FormatException) { failed = true; }
+                Check(failed, "Reject malformed package metadata");
+            }
         }
         finally { foreach (string file in Directory.GetFiles(cleanup)) File.Delete(file); Directory.Delete(cleanup); }
         Console.WriteLine("PASS: " + checks + " browser rules checks");

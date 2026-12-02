@@ -1,4 +1,4 @@
-# VaM 管理增强插件 1.2.0
+# VaM 管理增强插件 1.3.0
 
 供 VAM Library 安装的 BepInEx 5 插件。基于 VaM 1.22.0.13 / Unity CLR 2 构建，保留原生场景加载、安全提示、收藏、搜索和分页。
 
@@ -7,6 +7,11 @@
 - 普通加载与合并加载场景选择器都支持作者 A–Z、入库时间（新到旧）、资源包大小双向排序。作者内的场景名与文件夹名使用自然数字顺序（2 在 10 前），中文按码位排序。
 - 排序存入 BepInEx 配置 `[Browser] LastSceneSort`，使用 `author`、`imported`、`size-desc`、`size-asc` 标识，不写进游戏偏好。选择原生排序后清除自定义排序记忆。
 - 「按文件夹浏览」是独立开关，可与任意排序叠加，再选一次或使用原生快捷目录退出。是否启用存入 `[Browser] FolderFilter`，重新打开时回到 AddonPackages 根目录。文件夹导航卡片参与原生分页，显示该直接子目录及更深层的场景总数；搜索和收藏不隐藏返回入口。
+- 「按标签浏览」与「仅看缺少依赖」联动桌面端导出的 `package-meta.tsv`（头部 `# VAM Library package metadata v1`，格式 `packageId\ttagsCsv\tmissingDepCount`）。
+  - 选中「按标签浏览」后会以虚拟标签导航卡片列出桌面端维护的全部标签与对应场景数（与「按文件夹浏览」互斥），点击任意标签仅显示含该标签的场景，并提供「.. / 返回全部标签」入口。
+  - 选中「仅看缺少依赖」可独立叠加在任意排序、文件夹或标签浏览之上，快速过滤缺少依赖的场景包；所有存在缺失依赖的可见场景卡片会在展示标题尾部幂等附加 `[缺 N 依赖]` / `[Missing N deps]` 标识（不改动真实路径与原生搜索词）。
+  - 游戏内场景选择器打开时每秒检查 `package-meta.tsv` 变化，桌面端修改标签或补全依赖后自动刷新；若缺失 `package-meta.tsv`（例如旧版桌面端或未同步），自动优雅降级，不报错也不影响原有排序与目录导航。
+  - 开关状态存入 `[Browser] TagFilter` 和 `[Browser] MissingDepsFilter`（仅在 `package-meta.tsv` 可用时自动恢复）。
 - 目录链接可以进入，导航只列当前层，不递归遍历。VaM 的 `FileManager.Refresh` 使用 `Directory.GetFiles(..., "*.var", SearchOption.AllDirectories)`；运行时探针已用游戏自带 Mono 和临时目录 junction 验证同一发现方式保留链接路径。隐藏内部目录仍不显示。
 - 软件导出的 `import-times.tsv` 使用 `packages.scan_time`，不是文件创建时间。游戏在入库时间排序开启时每秒检查文件变化；未变化不重置分页。移动、重复扫描保留首次入库时间，不同版本分开记录。
 - 软件同步入库时间和切换语言时同时更新 `app-settings.tsv`。游戏每次打开选择器时读取中英文设置，按文件时间和大小跳过重复读取；无文件时使用中文。排序菜单保留原生显示机制，内部将两种语言的文字映射到稳定标识。

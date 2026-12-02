@@ -63,3 +63,9 @@ test('verified installation needs no warning and runtime status is visible', asy
   assert.equal(ctx.prompts.length, 0)
   assert.deepEqual(ctx.calls.find(c => c.cmd === 'install_scene_browser_mod').args, { vamRoot: 'C:/Game', allowUnverified: false })
 })
+
+test('installed 1.3.0 plugin displays bundled version and disables install button', async t => {
+  const ctx = await mount(t, { version: '1.3.0', installed: true, verified: true, runtime: { browser: 'ok', launch: 'ok' } })
+  assert.ok(document.body.textContent.includes('v1.3.0'))
+  assert.equal(ctx.install().disabled, true)
+})

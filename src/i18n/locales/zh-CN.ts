@@ -77,7 +77,7 @@ export default {
     update: '更新插件',
     updateAvailable: '有新版本，退出游戏后就可以更新。',
     title: 'VaM 管理增强插件',
-    description: '在游戏里按文件夹浏览，按作者、入库时间或资源包大小排序，并从本软件直接打开场景。',
+    description: '在游戏里按文件夹或软件标签浏览，筛选并标识缺少依赖的场景包，按作者、入库时间或资源包大小排序，并从本软件直接打开场景。',
     noGame: '请先设置 VaM 目录。',
     installed: '已安装', notInstalled: '未安装', refresh: '检查状态', install: '安装插件', uninstall: '卸载插件',
     olderInstalled: '已安装旧版本，可以更新',

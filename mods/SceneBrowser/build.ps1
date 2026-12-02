@@ -8,7 +8,7 @@ $sdk = & $dotnet --list-sdks | Select-Object -Last 1
 if ($sdk -notmatch '^([^ ]+) \[(.+)\]$') { throw 'A .NET SDK with Roslyn is required' }
 $compiler = Join-Path $Matches[2] "$($Matches[1])/Roslyn/bincore/csc.dll"
 if (-not (Test-Path -LiteralPath $compiler)) { throw 'Roslyn csc.dll was not found' }
-$sources = @('BrowserRules.cs', 'BrowserText.cs', 'ImportTimeIndex.cs', 'SceneLaunchRequest.cs', 'LaunchProgress.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+$sources = @('BrowserRules.cs', 'BrowserText.cs', 'ImportTimeIndex.cs', 'PackageMetaIndex.cs', 'SceneLaunchRequest.cs', 'LaunchProgress.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $sources += Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'SceneBrowserPlugin*.cs' | Sort-Object Name | Select-Object -ExpandProperty FullName
 $output = Join-Path $PSScriptRoot '../../src-tauri/resources/mods/VamLibrary.SceneBrowser.dll'
 New-Item -ItemType Directory -Force -Path (Split-Path $output) | Out-Null
@@ -28,7 +28,7 @@ try {
     Remove-Item -LiteralPath $buildDirectory
 }
 $manifest = [ordered]@{
-    version = '1.2.0'
+    version = '1.3.0'
     gameVersion = '1.22.0.13'
     # SharpZipLib, System.dll and MonoPosixHelper were pinned only for native
     # decompression, which was removed in 1.0.10.

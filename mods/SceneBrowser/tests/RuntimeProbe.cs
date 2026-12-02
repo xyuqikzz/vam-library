@@ -80,6 +80,26 @@ class RuntimeProbe
             }
             finally { if (File.Exists(fixture)) File.Delete(fixture); }
             Console.WriteLine("PASS: software import-time parsing and sorting in game Mono");
+            var metaType = assembly.GetType("VamLibrary.SceneBrowser.PackageMetaIndex", true);
+            var metaIndex = Activator.CreateInstance(metaType);
+            string missingMetaPath = Path.Combine(Path.GetTempPath(), "MonoMissingMeta-" + Guid.NewGuid().ToString("N") + ".tsv");
+            metaType.GetMethod("Refresh").Invoke(metaIndex, new object[] { missingMetaPath, false });
+            if ((bool)metaType.GetProperty("Available").GetValue(metaIndex, null))
+                throw new Exception("Missing package-meta.tsv must gracefully degrade to unavailable");
+            string metaFixture = Path.Combine(Path.GetTempPath(), "MonoPkgMeta-" + Guid.NewGuid().ToString("N") + ".tsv");
+            try
+            {
+                File.WriteAllText(metaFixture, "# VAM Library package metadata v1\n作者.Scene.1\t收藏,舞蹈\t2\n", new System.Text.UTF8Encoding(false));
+                metaType.GetMethod("Refresh").Invoke(metaIndex, new object[] { metaFixture, true });
+                if (!(bool)metaType.GetProperty("Available").GetValue(metaIndex, null))
+                    throw new Exception("Game Mono could not load package-meta.tsv");
+                if (!(bool)metaType.GetMethod("HasTag").Invoke(metaIndex, new object[] { "作者.Scene.1", "收藏" }))
+                    throw new Exception("Game Mono tag lookup failed");
+                if ((int)metaType.GetMethod("MissingCount").Invoke(metaIndex, new object[] { "作者.Scene.1" }) != 2)
+                    throw new Exception("Game Mono missing dependency count failed");
+            }
+            finally { if (File.Exists(metaFixture)) File.Delete(metaFixture); }
+            Console.WriteLine("PASS: package-meta.tsv parsing, tag lookup, missing dependency count and graceful fallback in game Mono");
             // Exercise the actual Harmony sort callback with game types, without constructing Unity components.
             var gameAssembly = Assembly.LoadFrom(Path.Combine(root, "VaM_Data/Managed/Assembly-CSharp.dll"));
             var browserType = gameAssembly.GetType("uFileBrowser.FileBrowser", true);
