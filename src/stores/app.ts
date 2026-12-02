@@ -92,20 +92,31 @@ export const useAppStore = defineStore('app', () => {
   // ── Scan Event Listener ────────────────────────────────────
   let progressClearTimer: ReturnType<typeof setTimeout> | null = null
 
+  function scheduleProgressClear() {
+    if (progressClearTimer) clearTimeout(progressClearTimer)
+    progressClearTimer = setTimeout(() => {
+      // 扫描命令未彻底返回前绝不清空进度，避免界面退化为 0/0 无限加载态
+      if (!isScanning.value) {
+        scanProgress.value = null
+      }
+      progressClearTimer = null
+    }, 2000)
+  }
+
   function clampMaxConcurrentDownloads(value: number | undefined | null) {
     if (value === undefined || value === null || !Number.isFinite(value)) return 1
     return Math.min(5, Math.max(1, Math.trunc(value)))
   }
 
   const scanListeners = createEventListeners([() => listen<ScanProgress>('scan-progress', (event) => {
-    if (progressClearTimer) clearTimeout(progressClearTimer)
+    if (progressClearTimer) {
+      clearTimeout(progressClearTimer)
+      progressClearTimer = null
+    }
     const progress = event.payload
     scanProgress.value = progress
-    if (progress.phase === 'done') {
-      progressClearTimer = setTimeout(() => {
-        scanProgress.value = null
-        progressClearTimer = null
-      }, 2000)
+    if (progress.phase === 'done' && !isScanning.value) {
+      scheduleProgressClear()
     }
   })])
 
@@ -123,7 +134,10 @@ export const useAppStore = defineStore('app', () => {
     isScanning.value = true
     scanProgress.value = null
 
-    if (progressClearTimer) clearTimeout(progressClearTimer)
+    if (progressClearTimer) {
+      clearTimeout(progressClearTimer)
+      progressClearTimer = null
+    }
     try {
       await setupScanListener()
       const result: ScanResult = await invoke('scan_vam_directory', { path })
@@ -133,8 +147,11 @@ export const useAppStore = defineStore('app', () => {
       scanProgress.value = null
       throw error
     } finally {
-      // The parser emits done before the database transaction finishes.
       isScanning.value = false
+      const latestProgress = scanProgress.value as ScanProgress | null
+      if (latestProgress?.phase === 'done') {
+        scheduleProgressClear()
+      }
     }
   }
 

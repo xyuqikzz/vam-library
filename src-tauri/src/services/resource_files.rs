@@ -371,25 +371,44 @@ pub fn index_parsed_package(
         .map(|m| m.license_type.as_str())
         .unwrap_or_default();
     let enabled = i32::from(!super::package_identity::is_disabled_var_path(Path::new(&pkg.file_path)));
-    conn.prepare_cached("INSERT INTO packages (id,creator,name,version,file_path,size_bytes,resource_types,meta_json,license_type,scan_time,file_created_time,description,credits,instructions,promotional_link,enabled) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16) ON CONFLICT(id) DO UPDATE SET creator=excluded.creator,name=excluded.name,version=excluded.version,file_created_time=excluded.file_created_time,file_path=excluded.file_path,size_bytes=excluded.size_bytes,resource_types=excluded.resource_types,meta_json=excluded.meta_json,license_type=excluded.license_type,description=excluded.description,credits=excluded.credits,instructions=excluded.instructions,promotional_link=excluded.promotional_link,enabled=excluded.enabled,updated_at=datetime('now')")?.execute(
-        rusqlite::params![pkg.id,pkg.creator,pkg.name,pkg.version,pkg.file_path,pkg.size_bytes,types,meta_json,license,pkg.scan_time,pkg.created_time,pkg.meta.as_ref().and_then(|m|m.description.as_ref()),pkg.meta.as_ref().and_then(|m|m.credits.as_ref()),pkg.meta.as_ref().and_then(|m|m.instructions.as_ref()),pkg.meta.as_ref().and_then(|m|m.promotional_link.as_ref()),enabled])?;
-    conn.prepare_cached("INSERT INTO physical_packages (file_path,package_id,size_bytes,modified_time,scan_time,enabled) VALUES (?1,?2,?3,?4,?5,?6) ON CONFLICT(file_path) DO UPDATE SET package_id=excluded.package_id,size_bytes=excluded.size_bytes,modified_time=excluded.modified_time,enabled=excluded.enabled,scan_status='ok',last_error=NULL,file_md5=NULL")?.execute(rusqlite::params![pkg.file_path,pkg.id,pkg.size_bytes,pkg.modified_time,pkg.scan_time,enabled])?;
-    conn.prepare_cached("DELETE FROM contents WHERE package_id=?1")?
-        .execute([&pkg.id])?;
-    conn.prepare_cached("DELETE FROM dependencies WHERE package_id=?1")?
-        .execute([&pkg.id])?;
-    for (name, size) in &pkg.contents {
-        conn.prepare_cached("INSERT INTO contents (package_id,file_path,resource_type,size_bytes) VALUES (?1,?2,?3,?4)")?.execute(rusqlite::params![pkg.id,name,crate::models::resource::ResourceType::from_path(name).as_str(),size])?;
+
+    // 单包写入包含大量 contents 行，若外层未暂停逐行 FTS 触发器，则先暂停并在写入完毕后仅刷新 1 次该包索引
+    let already_paused = crate::db::schema::is_fts_paused(conn)?;
+    if !already_paused {
+        crate::db::schema::set_fts_paused(conn, true)?;
     }
-    if let Some(meta) = &pkg.meta {
-        for id in meta.dependencies.keys() {
-            let version = id
-                .split_once('.')
-                .and_then(|(_, name)| name.rsplit_once('.'))
-                .map(|(_, v)| v)
-                .unwrap_or("latest");
-            conn.prepare_cached("INSERT OR IGNORE INTO dependencies (package_id,depends_on_id,required_version) VALUES (?1,?2,?3)")?.execute(rusqlite::params![pkg.id,id,version])?;
+
+    let write_result = (|| -> Result<(), crate::errors::AppError> {
+        conn.prepare_cached("INSERT INTO packages (id,creator,name,version,file_path,size_bytes,resource_types,meta_json,license_type,scan_time,file_created_time,description,credits,instructions,promotional_link,enabled) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16) ON CONFLICT(id) DO UPDATE SET creator=excluded.creator,name=excluded.name,version=excluded.version,file_created_time=excluded.file_created_time,file_path=excluded.file_path,size_bytes=excluded.size_bytes,resource_types=excluded.resource_types,meta_json=excluded.meta_json,license_type=excluded.license_type,description=excluded.description,credits=excluded.credits,instructions=excluded.instructions,promotional_link=excluded.promotional_link,enabled=excluded.enabled,updated_at=datetime('now')")?.execute(
+            rusqlite::params![pkg.id,pkg.creator,pkg.name,pkg.version,pkg.file_path,pkg.size_bytes,types,meta_json,license,pkg.scan_time,pkg.created_time,pkg.meta.as_ref().and_then(|m|m.description.as_ref()),pkg.meta.as_ref().and_then(|m|m.credits.as_ref()),pkg.meta.as_ref().and_then(|m|m.instructions.as_ref()),pkg.meta.as_ref().and_then(|m|m.promotional_link.as_ref()),enabled])?;
+        conn.prepare_cached("INSERT INTO physical_packages (file_path,package_id,size_bytes,modified_time,scan_time,enabled) VALUES (?1,?2,?3,?4,?5,?6) ON CONFLICT(file_path) DO UPDATE SET package_id=excluded.package_id,size_bytes=excluded.size_bytes,modified_time=excluded.modified_time,enabled=excluded.enabled,scan_status='ok',last_error=NULL,file_md5=NULL")?.execute(rusqlite::params![pkg.file_path,pkg.id,pkg.size_bytes,pkg.modified_time,pkg.scan_time,enabled])?;
+        conn.prepare_cached("DELETE FROM contents WHERE package_id=?1")?
+            .execute([&pkg.id])?;
+        conn.prepare_cached("DELETE FROM dependencies WHERE package_id=?1")?
+            .execute([&pkg.id])?;
+        for (name, size) in &pkg.contents {
+            conn.prepare_cached("INSERT INTO contents (package_id,file_path,resource_type,size_bytes) VALUES (?1,?2,?3,?4)")?.execute(rusqlite::params![pkg.id,name,crate::models::resource::ResourceType::from_path(name).as_str(),size])?;
         }
+        if let Some(meta) = &pkg.meta {
+            for id in meta.dependencies.keys() {
+                let version = id
+                    .split_once('.')
+                    .and_then(|(_, name)| name.rsplit_once('.'))
+                    .map(|(_, v)| v)
+                    .unwrap_or("latest");
+                conn.prepare_cached("INSERT OR IGNORE INTO dependencies (package_id,depends_on_id,required_version) VALUES (?1,?2,?3)")?.execute(rusqlite::params![pkg.id,id,version])?;
+            }
+        }
+        Ok(())
+    })();
+
+    if !already_paused {
+        let resume_res = crate::db::schema::set_fts_paused(conn, false);
+        write_result?;
+        resume_res?;
+        crate::db::schema::refresh_package_fts(conn, &pkg.id)?;
+    } else {
+        write_result?;
     }
     Ok(())
 }

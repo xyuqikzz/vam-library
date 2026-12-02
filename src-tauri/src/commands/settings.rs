@@ -257,6 +257,7 @@ pub async fn clear_local_database(
         conn.execute_batch(
             "
             BEGIN IMMEDIATE;
+            UPDATE fts_sync_control SET paused = 1 WHERE id = 1;
             DELETE FROM resource_migration_log;
             DELETE FROM on_demand_state;
             DELETE FROM on_demand_plans;
@@ -266,6 +267,8 @@ pub async fn clear_local_database(
             DELETE FROM contents;
             DELETE FROM package_tags;
             DELETE FROM packages;
+            DELETE FROM packages_fts;
+            UPDATE fts_sync_control SET paused = 0 WHERE id = 1;
             DELETE FROM sqlite_sequence
             WHERE name IN (
                 'contents',

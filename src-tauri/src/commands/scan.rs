@@ -84,86 +84,96 @@ pub async fn scan_vam_directory(
             let _ = app_clone.emit("scan-progress", &progress);
         };
         let (packages, scan_result) = scanner::scan_addon_packages_with_cache(&root_path, scan_cache, Some(&mut progress_cb)).map_err(|e| e.to_string())?;
-    // Store packages in database
-    db_state.with_conn(|conn| {
-        let tx = conn.unchecked_transaction().map_err(|e| {
-            crate::errors::AppError::Database(format!("Failed to begin transaction: {}", e))
-        })?;
-
-        remove_missing_physical_packages(&tx, &scan_result.current_file_paths)?;
-
-        for pkg in &packages {
-            crate::services::resource_files::index_parsed_package(&tx, pkg).map_err(|e| {
-                crate::errors::AppError::Database(format!("Failed to index package '{}': {}", pkg.id, e))
+        // 写入数据库索引：大批量新解析包时暂停逐行 FTS5 触发器并在事务末尾一次性重建
+        db_state.with_conn(|conn| {
+            let tx = conn.unchecked_transaction().map_err(|e| {
+                crate::errors::AppError::Database(format!("Failed to begin transaction: {}", e))
             })?;
-        }
-        {
-            let mut upsert_failure = tx.prepare_cached(
-                "INSERT INTO physical_packages (file_path, package_id, size_bytes, modified_time, scan_time, scan_status, last_error, enabled)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'failed', ?6, ?7)
-                 ON CONFLICT(file_path) DO UPDATE SET package_id=excluded.package_id,
-                    size_bytes=excluded.size_bytes, modified_time=excluded.modified_time,
-                    enabled=excluded.enabled,
-                    scan_status='failed', last_error=excluded.last_error, file_md5=NULL",
-            )?;
 
-            for failure in &scan_result.failures {
-                let failure_path = Path::new(&failure.file_path);
-                let package_id = crate::services::package_identity::package_stem(failure_path)
-                    .or_else(|| failure_path.file_stem().and_then(|name| name.to_str()))
-                    .unwrap_or(&failure.file_path)
-                    .to_string();
-                let enabled = i32::from(!crate::services::package_identity::is_disabled_var_path(failure_path));
-                upsert_failure
-                    .execute(rusqlite::params![
-                        failure.file_path,
-                        package_id,
-                        failure.size_bytes as i64,
-                        failure.modified_time,
-                        chrono::Utc::now().to_rfc3339(),
-                        failure.error,
-                        enabled,
-                    ])
-                    .map_err(|e| {
-                        crate::errors::AppError::Database(format!(
-                            "Failed to record failed package scan: {}",
-                            e
-                        ))
+            let write_scan_rows = || -> Result<(), crate::errors::AppError> {
+                remove_missing_physical_packages(&tx, &scan_result.current_file_paths)?;
+
+                for pkg in &packages {
+                    crate::services::resource_files::index_parsed_package(&tx, pkg).map_err(|e| {
+                        crate::errors::AppError::Database(format!("Failed to index package '{}': {}", pkg.id, e))
                     })?;
+                }
+                {
+                    let mut upsert_failure = tx.prepare_cached(
+                        "INSERT INTO physical_packages (file_path, package_id, size_bytes, modified_time, scan_time, scan_status, last_error, enabled)
+                         VALUES (?1, ?2, ?3, ?4, ?5, 'failed', ?6, ?7)
+                         ON CONFLICT(file_path) DO UPDATE SET package_id=excluded.package_id,
+                            size_bytes=excluded.size_bytes, modified_time=excluded.modified_time,
+                            enabled=excluded.enabled,
+                            scan_status='failed', last_error=excluded.last_error, file_md5=NULL",
+                    )?;
+
+                    for failure in &scan_result.failures {
+                        let failure_path = Path::new(&failure.file_path);
+                        let package_id = crate::services::package_identity::package_stem(failure_path)
+                            .or_else(|| failure_path.file_stem().and_then(|name| name.to_str()))
+                            .unwrap_or(&failure.file_path)
+                            .to_string();
+                        let enabled = i32::from(!crate::services::package_identity::is_disabled_var_path(failure_path));
+                        upsert_failure
+                            .execute(rusqlite::params![
+                                failure.file_path,
+                                package_id,
+                                failure.size_bytes as i64,
+                                failure.modified_time,
+                                chrono::Utc::now().to_rfc3339(),
+                                failure.error,
+                                enabled,
+                            ])
+                            .map_err(|e| {
+                                crate::errors::AppError::Database(format!(
+                                    "Failed to record failed package scan: {}",
+                                    e
+                                ))
+                            })?;
+                    }
+                }
+
+                tx.execute(
+                    "DELETE FROM packages
+                     WHERE id NOT IN (SELECT DISTINCT package_id FROM physical_packages)",
+                    [],
+                )
+                .map_err(|e| {
+                    crate::errors::AppError::Database(format!(
+                        "Failed to remove packages missing from current scan: {}",
+                        e
+                    ))
+                })?;
+
+                Ok(())
+            };
+
+            if packages.len() > 16 {
+                crate::db::schema::with_fts_paused_rebuild_all(&tx, write_scan_rows)?;
+            } else {
+                write_scan_rows()?;
             }
-        }
 
-        tx.execute(
-            "DELETE FROM packages
-             WHERE id NOT IN (SELECT DISTINCT package_id FROM physical_packages)",
-            [],
-        )
-        .map_err(|e| {
-            crate::errors::AppError::Database(format!(
-                "Failed to remove packages missing from current scan: {}",
-                e
-            ))
-        })?;
+            tx.commit().map_err(|e| {
+                crate::errors::AppError::Database(format!("Failed to commit transaction: {}", e))
+            })?;
 
-        tx.commit().map_err(|e| {
-            crate::errors::AppError::Database(format!("Failed to commit transaction: {}", e))
-        })?;
-
-        Ok(())
-    })
-    .map_err(|e| e.to_string())?;
+            Ok(())
+        })
+        .map_err(|e| e.to_string())?;
 
         Ok::<_, String>((packages, scan_result))
     })
     .await
     .map_err(|e| format!("Scan task failed: {}", e))??;
 
-    // Emit completion event
+    // 事务提交完成后再发送最终完成事件，并使用全量扫描文件数而非仅新解析包数
     let _ = app.emit(
         "scan-progress",
         &ScanProgress {
-            total_files: packages.len(),
-            processed_files: packages.len(),
+            total_files: scan_result.total_files,
+            processed_files: scan_result.total_files,
             current_file: String::new(),
             phase: "done".to_string(),
         },
@@ -190,7 +200,7 @@ pub async fn scan_vam_directory(
 fn load_scan_cache(
     db: &State<'_, Database>,
 ) -> Result<std::collections::HashMap<String, ScanCacheEntry>, String> {
-    db.with_conn(|conn| {
+    db.with_read_conn(|conn| {
         let mut stmt = conn
             .prepare(
                 "SELECT file_path, size_bytes, COALESCE(modified_time, ''), COALESCE(scan_status, 'ok')

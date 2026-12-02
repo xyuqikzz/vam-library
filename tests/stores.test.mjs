@@ -153,6 +153,29 @@ test('a previous scan timer cannot clear progress of the next scan', async t => 
   await scan
 })
 
+test('scan progress stays visible while backend indexing runs past 2s and clears 2s after scan returns', async t => {
+  const pending = deferred()
+  const store = useAppStore(setup(t, () => pending.promise))
+  const scan = store.startScan('/fixture')
+  await setImmediate()
+  await emit('scan-progress', { phase: 'indexing', processed_files: 6241, total_files: 6241, current_file: '' })
+  t.mock.timers.tick(2500)
+  assert.equal(store.isScanning, true)
+  assert.equal(store.scanProgress?.processed_files, 6241)
+  assert.equal(store.scanProgress?.total_files, 6241)
+  // 即使提前收到 done 事件，在 scan_vam_directory 尚未返回前也绝不清空进度
+  await emit('scan-progress', { phase: 'done', processed_files: 6241, total_files: 6241, current_file: '' })
+  t.mock.timers.tick(2500)
+  assert.equal(store.isScanning, true)
+  assert.equal(store.scanProgress?.total_files, 6241)
+  pending.resolve({ packages_found: 6241, errors: [], duration_ms: 3000 })
+  await scan
+  assert.equal(store.isScanning, false)
+  assert.equal(store.scanProgress?.phase, 'done')
+  t.mock.timers.tick(2000)
+  assert.equal(store.scanProgress, null)
+})
+
 test('first vam root creates localized default instance name instead of hardcoded Chinese', async t => {
   let savedSettings = null
   const store = useAppStore(setup(t, (command, args) => {

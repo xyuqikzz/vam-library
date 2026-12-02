@@ -169,8 +169,17 @@ CREATE TABLE IF NOT EXISTS profile_state (
 );
 ";
 
-/// SQLite FTS5 全文检索虚表：同时索引包 ID、作者、包名、描述、标签、包内场景名与预设名。
-const CREATE_PACKAGES_FTS_SCHEMA: &str = "
+/// FTS5 同步控制表（单行开关）：批量扫描/迁移/单包内容写入期间临时暂停逐行触发器，结束后统一刷新。
+const CREATE_FTS_SYNC_CONTROL_TABLE: &str = "
+CREATE TABLE IF NOT EXISTS fts_sync_control (
+    id      INTEGER PRIMARY KEY CHECK (id = 1),
+    paused  INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO fts_sync_control (id, paused) VALUES (1, 0);
+";
+
+/// SQLite FTS5 全文检索虚表：以 packages.rowid 作为 docid 主键，索引包 ID、作者、包名、描述、标签、包内场景名与预设名。
+const CREATE_PACKAGES_FTS_TABLE: &str = "
 CREATE VIRTUAL TABLE IF NOT EXISTS packages_fts USING fts5(
     package_id UNINDEXED,
     search_id,
@@ -182,13 +191,29 @@ CREATE VIRTUAL TABLE IF NOT EXISTS packages_fts USING fts5(
     preset_names,
     tokenize = 'unicode61 remove_diacritics 2'
 );
+";
 
+/// 清理旧版按 UNINDEXED package_id 全表扫描删除的 FTS5 触发器。
+const DROP_PACKAGES_FTS_TRIGGERS: &str = "
+DROP TRIGGER IF EXISTS trg_packages_fts_ai;
+DROP TRIGGER IF EXISTS trg_packages_fts_au;
+DROP TRIGGER IF EXISTS trg_packages_fts_ad;
+DROP TRIGGER IF EXISTS trg_package_tags_fts_ai;
+DROP TRIGGER IF EXISTS trg_package_tags_fts_ad;
+DROP TRIGGER IF EXISTS trg_contents_fts_ai;
+DROP TRIGGER IF EXISTS trg_contents_fts_ad;
+";
+
+/// 新版 FTS5 同步触发器：全部按 packages.rowid 走 O(log N) 主键定位，并在 fts_sync_control.paused = 1 时跳过逐行重写。
+const CREATE_PACKAGES_FTS_TRIGGERS: &str = "
 CREATE TRIGGER IF NOT EXISTS trg_packages_fts_ai
 AFTER INSERT ON packages
+WHEN (SELECT paused FROM fts_sync_control WHERE id = 1) = 0
 BEGIN
-    DELETE FROM packages_fts WHERE package_id = NEW.id;
-    INSERT INTO packages_fts(package_id, search_id, creator, name, description, tags, scene_names, preset_names)
+    DELETE FROM packages_fts WHERE rowid = NEW.rowid;
+    INSERT INTO packages_fts(rowid, package_id, search_id, creator, name, description, tags, scene_names, preset_names)
     SELECT
+        p.rowid,
         p.id,
         replace(p.id, '.', ' '),
         p.creator,
@@ -198,15 +223,17 @@ BEGIN
         COALESCE((SELECT GROUP_CONCAT(replace(replace(c.file_path, '/', ' '), '_', ' '), ' ') FROM contents c WHERE c.package_id = p.id AND c.resource_type = 'scene'), ''),
         COALESCE((SELECT GROUP_CONCAT(replace(replace(c.file_path, '/', ' '), '_', ' '), ' ') FROM contents c WHERE c.package_id = p.id AND c.resource_type IN ('appearance', 'clothing', 'hair', 'morph', 'plugin') AND (lower(c.file_path) LIKE '%.vap' OR lower(c.file_path) LIKE '%.vaj' OR lower(c.file_path) LIKE '%.json')), '')
     FROM packages p
-    WHERE p.id = NEW.id;
+    WHERE p.rowid = NEW.rowid;
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_packages_fts_au
 AFTER UPDATE OF creator, name, description ON packages
+WHEN (SELECT paused FROM fts_sync_control WHERE id = 1) = 0
 BEGIN
-    DELETE FROM packages_fts WHERE package_id = NEW.id;
-    INSERT INTO packages_fts(package_id, search_id, creator, name, description, tags, scene_names, preset_names)
+    DELETE FROM packages_fts WHERE rowid = OLD.rowid;
+    INSERT INTO packages_fts(rowid, package_id, search_id, creator, name, description, tags, scene_names, preset_names)
     SELECT
+        p.rowid,
         p.id,
         replace(p.id, '.', ' '),
         p.creator,
@@ -216,21 +243,24 @@ BEGIN
         COALESCE((SELECT GROUP_CONCAT(replace(replace(c.file_path, '/', ' '), '_', ' '), ' ') FROM contents c WHERE c.package_id = p.id AND c.resource_type = 'scene'), ''),
         COALESCE((SELECT GROUP_CONCAT(replace(replace(c.file_path, '/', ' '), '_', ' '), ' ') FROM contents c WHERE c.package_id = p.id AND c.resource_type IN ('appearance', 'clothing', 'hair', 'morph', 'plugin') AND (lower(c.file_path) LIKE '%.vap' OR lower(c.file_path) LIKE '%.vaj' OR lower(c.file_path) LIKE '%.json')), '')
     FROM packages p
-    WHERE p.id = NEW.id;
+    WHERE p.rowid = NEW.rowid;
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_packages_fts_ad
 AFTER DELETE ON packages
+WHEN (SELECT paused FROM fts_sync_control WHERE id = 1) = 0
 BEGIN
-    DELETE FROM packages_fts WHERE package_id = OLD.id;
+    DELETE FROM packages_fts WHERE rowid = OLD.rowid;
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_package_tags_fts_ai
 AFTER INSERT ON package_tags
+WHEN (SELECT paused FROM fts_sync_control WHERE id = 1) = 0
 BEGIN
-    DELETE FROM packages_fts WHERE package_id = NEW.package_id;
-    INSERT INTO packages_fts(package_id, search_id, creator, name, description, tags, scene_names, preset_names)
+    DELETE FROM packages_fts WHERE rowid = (SELECT rowid FROM packages WHERE id = NEW.package_id);
+    INSERT INTO packages_fts(rowid, package_id, search_id, creator, name, description, tags, scene_names, preset_names)
     SELECT
+        p.rowid,
         p.id,
         replace(p.id, '.', ' '),
         p.creator,
@@ -245,10 +275,13 @@ END;
 
 CREATE TRIGGER IF NOT EXISTS trg_package_tags_fts_ad
 AFTER DELETE ON package_tags
+WHEN (SELECT paused FROM fts_sync_control WHERE id = 1) = 0
+ AND EXISTS (SELECT 1 FROM packages WHERE id = OLD.package_id)
 BEGIN
-    DELETE FROM packages_fts WHERE package_id = OLD.package_id;
-    INSERT INTO packages_fts(package_id, search_id, creator, name, description, tags, scene_names, preset_names)
+    DELETE FROM packages_fts WHERE rowid = (SELECT rowid FROM packages WHERE id = OLD.package_id);
+    INSERT INTO packages_fts(rowid, package_id, search_id, creator, name, description, tags, scene_names, preset_names)
     SELECT
+        p.rowid,
         p.id,
         replace(p.id, '.', ' '),
         p.creator,
@@ -263,13 +296,17 @@ END;
 
 CREATE TRIGGER IF NOT EXISTS trg_contents_fts_ai
 AFTER INSERT ON contents
-WHEN NEW.resource_type = 'scene'
-   OR (NEW.resource_type IN ('appearance', 'clothing', 'hair', 'morph', 'plugin')
-       AND (lower(NEW.file_path) LIKE '%.vap' OR lower(NEW.file_path) LIKE '%.vaj' OR lower(NEW.file_path) LIKE '%.json'))
+WHEN (SELECT paused FROM fts_sync_control WHERE id = 1) = 0
+ AND (
+    NEW.resource_type = 'scene'
+    OR (NEW.resource_type IN ('appearance', 'clothing', 'hair', 'morph', 'plugin')
+        AND (lower(NEW.file_path) LIKE '%.vap' OR lower(NEW.file_path) LIKE '%.vaj' OR lower(NEW.file_path) LIKE '%.json'))
+ )
 BEGIN
-    DELETE FROM packages_fts WHERE package_id = NEW.package_id;
-    INSERT INTO packages_fts(package_id, search_id, creator, name, description, tags, scene_names, preset_names)
+    DELETE FROM packages_fts WHERE rowid = (SELECT rowid FROM packages WHERE id = NEW.package_id);
+    INSERT INTO packages_fts(rowid, package_id, search_id, creator, name, description, tags, scene_names, preset_names)
     SELECT
+        p.rowid,
         p.id,
         replace(p.id, '.', ' '),
         p.creator,
@@ -284,13 +321,18 @@ END;
 
 CREATE TRIGGER IF NOT EXISTS trg_contents_fts_ad
 AFTER DELETE ON contents
-WHEN OLD.resource_type = 'scene'
-   OR (OLD.resource_type IN ('appearance', 'clothing', 'hair', 'morph', 'plugin')
-       AND (lower(OLD.file_path) LIKE '%.vap' OR lower(OLD.file_path) LIKE '%.vaj' OR lower(OLD.file_path) LIKE '%.json'))
+WHEN (SELECT paused FROM fts_sync_control WHERE id = 1) = 0
+ AND EXISTS (SELECT 1 FROM packages WHERE id = OLD.package_id)
+ AND (
+    OLD.resource_type = 'scene'
+    OR (OLD.resource_type IN ('appearance', 'clothing', 'hair', 'morph', 'plugin')
+        AND (lower(OLD.file_path) LIKE '%.vap' OR lower(OLD.file_path) LIKE '%.vaj' OR lower(OLD.file_path) LIKE '%.json'))
+ )
 BEGIN
-    DELETE FROM packages_fts WHERE package_id = OLD.package_id;
-    INSERT INTO packages_fts(package_id, search_id, creator, name, description, tags, scene_names, preset_names)
+    DELETE FROM packages_fts WHERE rowid = (SELECT rowid FROM packages WHERE id = OLD.package_id);
+    INSERT INTO packages_fts(rowid, package_id, search_id, creator, name, description, tags, scene_names, preset_names)
     SELECT
+        p.rowid,
         p.id,
         replace(p.id, '.', ' '),
         p.creator,
@@ -303,6 +345,9 @@ BEGIN
     WHERE p.id = OLD.package_id;
 END;
 ";
+
+/// FTS5 rowid 主键触发器与批量同步机制的迁移版本号。
+const FTS_ROWID_TRIGGERS_MIGRATION_VERSION: i64 = 3;
 
 /// Index creation statements for query performance
 const CREATE_INDEXES: &str = "
@@ -487,9 +532,37 @@ pub fn create_tables(conn: &Connection) -> Result<(), AppError> {
     conn.execute_batch(CREATE_INDEXES)
         .map_err(|e| AppError::Database(format!("Failed to create indexes: {}", e)))?;
 
-    conn.execute_batch(CREATE_PACKAGES_FTS_SCHEMA)
-        .map_err(|e| AppError::Database(format!("Failed to create packages FTS5 schema: {}", e)))?;
-    ensure_packages_fts_synced(conn)?;
+    conn.execute_batch(CREATE_FTS_SYNC_CONTROL_TABLE)
+        .map_err(|e| AppError::Database(format!("Failed to create fts_sync_control table: {}", e)))?;
+
+    conn.execute_batch(CREATE_PACKAGES_FTS_TABLE)
+        .map_err(|e| AppError::Database(format!("Failed to create packages_fts table: {}", e)))?;
+
+    let has_fts_v2: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM migration_log WHERE version = ?1)",
+            [FTS_ROWID_TRIGGERS_MIGRATION_VERSION],
+            |r| r.get(0),
+        )
+        .map_err(|e| AppError::Database(format!("Failed to inspect migration_log: {}", e)))?;
+
+    if !has_fts_v2 {
+        // 首次升级：先移除旧版按 UNINDEXED package_id 全表扫描删除的触发器，再安装 rowid 主键触发器并重建对齐 rowid
+        conn.execute_batch(DROP_PACKAGES_FTS_TRIGGERS)
+            .map_err(|e| AppError::Database(format!("Failed to drop legacy FTS5 triggers: {}", e)))?;
+        conn.execute_batch(CREATE_PACKAGES_FTS_TRIGGERS)
+            .map_err(|e| AppError::Database(format!("Failed to create FTS5 triggers: {}", e)))?;
+        rebuild_all_packages_fts(conn)?;
+        conn.execute(
+            "INSERT OR IGNORE INTO migration_log (version, description) VALUES (?1, 'FTS5 rowid triggers and batch sync')",
+            [FTS_ROWID_TRIGGERS_MIGRATION_VERSION],
+        )
+        .map_err(|e| AppError::Database(format!("Failed to record FTS5 migration: {}", e)))?;
+    } else {
+        conn.execute_batch(CREATE_PACKAGES_FTS_TRIGGERS)
+            .map_err(|e| AppError::Database(format!("Failed to ensure FTS5 triggers: {}", e)))?;
+        ensure_packages_fts_synced(conn)?;
+    }
 
     crate::services::dependency_analysis::init_schema(conn)?;
 
@@ -548,17 +621,35 @@ fn ensure_column(
     Ok(())
 }
 
-/// 当旧库升级首次引入 `packages_fts` 时，若与 `packages` 行数不一致则自动全量回填。
-fn ensure_packages_fts_synced(conn: &Connection) -> Result<(), AppError> {
-    let pkg_count: i64 = conn.query_row("SELECT COUNT(*) FROM packages", [], |r| r.get(0))?;
-    let fts_count: i64 = conn.query_row("SELECT COUNT(*) FROM packages_fts", [], |r| r.get(0))?;
-    if pkg_count == fts_count {
-        return Ok(());
-    }
-    conn.execute("DELETE FROM packages_fts", [])?;
+/// 查询当前连接上 FTS5 逐行触发器是否处于暂停状态。
+pub(crate) fn is_fts_paused(conn: &Connection) -> Result<bool, AppError> {
+    let paused: i64 = conn.query_row(
+        "SELECT paused FROM fts_sync_control WHERE id = 1",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(paused != 0)
+}
+
+/// 设置 FTS5 逐行触发器的暂停开关（仅在批量写库或单包多行写入期间使用）。
+pub(crate) fn set_fts_paused(conn: &Connection, paused: bool) -> Result<(), AppError> {
     conn.execute(
-        "INSERT INTO packages_fts(package_id, search_id, creator, name, description, tags, scene_names, preset_names)
+        "UPDATE fts_sync_control SET paused = ?1 WHERE id = 1",
+        [i64::from(paused)],
+    )?;
+    Ok(())
+}
+
+/// 按 packages.rowid 精准刷新单个资源包的 FTS5 索引行（O(log N) 主键定位）。
+pub(crate) fn refresh_package_fts(conn: &Connection, package_id: &str) -> Result<(), AppError> {
+    conn.prepare_cached(
+        "DELETE FROM packages_fts WHERE rowid = (SELECT rowid FROM packages WHERE id = ?1)",
+    )?
+    .execute([package_id])?;
+    conn.prepare_cached(
+        "INSERT INTO packages_fts(rowid, package_id, search_id, creator, name, description, tags, scene_names, preset_names)
          SELECT
+             p.rowid,
              p.id,
              replace(p.id, '.', ' '),
              p.creator,
@@ -567,8 +658,104 @@ fn ensure_packages_fts_synced(conn: &Connection) -> Result<(), AppError> {
              COALESCE((SELECT GROUP_CONCAT(pt.tag, ' ') FROM package_tags pt WHERE pt.package_id = p.id), ''),
              COALESCE((SELECT GROUP_CONCAT(replace(replace(c.file_path, '/', ' '), '_', ' '), ' ') FROM contents c WHERE c.package_id = p.id AND c.resource_type = 'scene'), ''),
              COALESCE((SELECT GROUP_CONCAT(replace(replace(c.file_path, '/', ' '), '_', ' '), ' ') FROM contents c WHERE c.package_id = p.id AND c.resource_type IN ('appearance', 'clothing', 'hair', 'morph', 'plugin') AND (lower(c.file_path) LIKE '%.vap' OR lower(c.file_path) LIKE '%.vaj' OR lower(c.file_path) LIKE '%.json')), '')
-         FROM packages p",
+         FROM packages p
+         WHERE p.id = ?1",
+    )?
+    .execute([package_id])?;
+    Ok(())
+}
+
+/// 使用单条 CTE 聚合 SQL 一次性重建全库 `packages_fts`，保证 rowid 与 packages.rowid 严格一致。
+pub(crate) fn rebuild_all_packages_fts(conn: &Connection) -> Result<(), AppError> {
+    conn.execute("DELETE FROM packages_fts", [])?;
+    conn.execute(
+        "WITH tag_agg AS (
+             SELECT package_id, GROUP_CONCAT(tag, ' ') AS tags
+             FROM package_tags
+             GROUP BY package_id
+         ),
+         content_agg AS (
+             SELECT
+                 package_id,
+                 GROUP_CONCAT(
+                     CASE WHEN resource_type = 'scene'
+                          THEN replace(replace(file_path, '/', ' '), '_', ' ')
+                     END,
+                     ' '
+                 ) AS scene_names,
+                 GROUP_CONCAT(
+                     CASE WHEN resource_type IN ('appearance', 'clothing', 'hair', 'morph', 'plugin')
+                           AND (lower(file_path) LIKE '%.vap' OR lower(file_path) LIKE '%.vaj' OR lower(file_path) LIKE '%.json')
+                          THEN replace(replace(file_path, '/', ' '), '_', ' ')
+                     END,
+                     ' '
+                 ) AS preset_names
+             FROM contents
+             WHERE resource_type IN ('scene', 'appearance', 'clothing', 'hair', 'morph', 'plugin')
+             GROUP BY package_id
+         )
+         INSERT INTO packages_fts(rowid, package_id, search_id, creator, name, description, tags, scene_names, preset_names)
+         SELECT
+             p.rowid,
+             p.id,
+             replace(p.id, '.', ' '),
+             p.creator,
+             p.name,
+             COALESCE(p.description, ''),
+             COALESCE(ta.tags, ''),
+             COALESCE(ca.scene_names, ''),
+             COALESCE(ca.preset_names, '')
+         FROM packages p
+         LEFT JOIN tag_agg ta ON ta.package_id = p.id
+         LEFT JOIN content_agg ca ON ca.package_id = p.id",
         [],
     )?;
     Ok(())
+}
+
+/// 在批量写入期间暂停逐行 FTS5 触发器，完成后一次性执行全量 CTE 重建（支持嵌套调用，异常自动恢复开关）。
+pub(crate) fn with_fts_paused_rebuild_all<F, T>(conn: &Connection, f: F) -> Result<T, AppError>
+where
+    F: FnOnce() -> Result<T, AppError>,
+{
+    let already_paused = is_fts_paused(conn)?;
+    if !already_paused {
+        set_fts_paused(conn, true)?;
+    }
+    let result = f();
+    if already_paused {
+        return result;
+    }
+    match result {
+        Ok(value) => {
+            let rebuild_res = rebuild_all_packages_fts(conn);
+            let resume_res = set_fts_paused(conn, false);
+            rebuild_res?;
+            resume_res?;
+            Ok(value)
+        }
+        Err(err) => {
+            let _ = set_fts_paused(conn, false);
+            Err(err)
+        }
+    }
+}
+
+/// 检查 `packages_fts` 行数与 rowid 映射是否与 `packages` 一致，不一致时自动一次性重建。
+fn ensure_packages_fts_synced(conn: &Connection) -> Result<(), AppError> {
+    let pkg_count: i64 = conn.query_row("SELECT COUNT(*) FROM packages", [], |r| r.get(0))?;
+    let fts_count: i64 = conn.query_row("SELECT COUNT(*) FROM packages_fts", [], |r| r.get(0))?;
+    let has_rowid_mismatch: bool = if pkg_count == fts_count {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM packages p LEFT JOIN packages_fts f ON f.rowid = p.rowid WHERE f.rowid IS NULL)",
+            [],
+            |r| r.get(0),
+        )?
+    } else {
+        true
+    };
+    if !has_rowid_mismatch {
+        return Ok(());
+    }
+    rebuild_all_packages_fts(conn)
 }

@@ -259,7 +259,7 @@ fn query_packages_page_in_conn(
                 let p_like = params.len() + 1;
                 params.push(SqlValue::Text(like_pattern));
                 conditions.push(format!(
-                    "(p.id IN (SELECT package_id FROM packages_fts WHERE packages_fts MATCH ?{p_fts})
+                    "(p.rowid IN (SELECT rowid FROM packages_fts WHERE packages_fts MATCH ?{p_fts})
                       OR lower(p.id) LIKE ?{p_like}
                       OR lower(p.name) LIKE ?{p_like}
                       OR lower(p.creator) LIKE ?{p_like}
@@ -271,7 +271,7 @@ fn query_packages_page_in_conn(
                 let p_fts = params.len() + 1;
                 params.push(SqlValue::Text(fts_expr));
                 conditions.push(format!(
-                    "p.id IN (SELECT package_id FROM packages_fts WHERE packages_fts MATCH ?{p_fts})"
+                    "p.rowid IN (SELECT rowid FROM packages_fts WHERE packages_fts MATCH ?{p_fts})"
                 ));
             }
         }

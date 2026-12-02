@@ -241,13 +241,13 @@ pub fn scan_addon_packages_with_cache(
         failures,
     };
 
-    // Report completion
+    // 文件解析完成，通知前端进入数据库索引写入阶段（最终 done 由写库提交后统一发出）
     if let Some(ref mut cb) = on_progress {
         cb(ScanProgress {
             total_files,
             processed_files: total_files,
             current_file: String::new(),
-            phase: "done".to_string(),
+            phase: "indexing".to_string(),
         });
     }
 

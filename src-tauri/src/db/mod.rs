@@ -141,9 +141,8 @@ impl Database {
         let legacy_db_path = app_data_dir.join("vamlibrary.db");
         let active_key = active_vam_root.and_then(instance_key);
         let db_path = instance_db_path(app_data_dir, active_key.as_deref());
-        let needs_migration = active_key.is_some() && !db_path.exists() && legacy_db_path.exists();
         let conn = open_connection(&db_path)?;
-        if needs_migration {
+        if needs_legacy_instance_migration(&conn, active_key.as_deref(), &legacy_db_path)? {
             let root_keys = candidate_root_keys(active_vam_root.unwrap_or_default());
             if let Err(error) = migrate_from_legacy_db(&conn, &legacy_db_path, &root_keys) {
                 log::warn!("Failed to migrate legacy database for instance: {}", error);
@@ -182,11 +181,9 @@ impl Database {
         }
 
         let db_path = instance_db_path(&multi.app_data_dir, next_key.as_deref());
-        let needs_migration =
-            next_key.is_some() && !db_path.exists() && multi.legacy_db_path.exists();
         let legacy_path = multi.legacy_db_path.clone();
         let conn = open_connection(&db_path)?;
-        if needs_migration {
+        if needs_legacy_instance_migration(&conn, next_key.as_deref(), &legacy_path)? {
             let root_keys = candidate_root_keys(active_vam_root.unwrap_or_default());
             if let Err(error) = migrate_from_legacy_db(&conn, &legacy_path, &root_keys) {
                 log::warn!("Failed to migrate legacy database for instance: {}", error);
@@ -449,6 +446,48 @@ fn column_exists(conn: &Connection, table: &str, column: &str) -> Result<bool, A
     Ok(cols.iter().any(|c| c == column))
 }
 
+/// 多实例旧库迁移完成标记（记录于 `migration_log`，避免中断残留空库永久跳过迁移，也防止主动清空后误迁回）。
+const LEGACY_INSTANCE_MIGRATION_VERSION: i64 = 2;
+
+/// 判断当前实例库是否需要从旧版单库 `vamlibrary.db` 迁移数据。
+fn needs_legacy_instance_migration(
+    conn: &Connection,
+    active_key: Option<&str>,
+    legacy_db_path: &Path,
+) -> Result<bool, AppError> {
+    if active_key.is_none() {
+        return Ok(false);
+    }
+    let already_recorded: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM migration_log WHERE version = ?1)",
+        [LEGACY_INSTANCE_MIGRATION_VERSION],
+        |row| row.get(0),
+    )?;
+    if already_recorded {
+        return Ok(false);
+    }
+    let has_existing_data: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM packages) OR EXISTS(SELECT 1 FROM physical_packages)",
+        [],
+        |row| row.get(0),
+    )?;
+    if has_existing_data {
+        conn.execute(
+            "INSERT OR IGNORE INTO migration_log (version, description) VALUES (?1, 'Legacy instance migration already populated')",
+            [LEGACY_INSTANCE_MIGRATION_VERSION],
+        )?;
+        return Ok(false);
+    }
+    if !legacy_db_path.exists() {
+        conn.execute(
+            "INSERT OR IGNORE INTO migration_log (version, description) VALUES (?1, 'Fresh instance without legacy database')",
+            [LEGACY_INSTANCE_MIGRATION_VERSION],
+        )?;
+        return Ok(false);
+    }
+    Ok(true)
+}
+
 /// Migrate matching records for `root_keys` from the legacy single-file `vamlibrary.db`
 /// into a newly created instance database. Read-only on the legacy database.
 fn migrate_from_legacy_db(
@@ -468,8 +507,10 @@ fn migrate_from_legacy_db(
 
     let tx = target.unchecked_transaction()?;
 
-    // 1. Global cleanup policy
-    if table_exists(&legacy, "cleanup_policy")? {
+    // 迁移期间暂停逐行 FTS5 触发器，所有表迁完后用单条 CTE SQL 一次性构建 packages_fts
+    schema::with_fts_paused_rebuild_all(&tx, || {
+        // 1. Global cleanup policy
+        if table_exists(&legacy, "cleanup_policy")? {
         let has_bg = column_exists(&legacy, "cleanup_policy", "background_index")?;
         let policy_sql = if has_bg {
             "SELECT retention_days, auto_purge, background_index FROM cleanup_policy WHERE id=1"
@@ -880,6 +921,14 @@ fn migrate_from_legacy_db(
         }
     }
 
+        Ok(())
+    })?;
+
+    tx.execute(
+        "INSERT OR IGNORE INTO migration_log (version, description) VALUES (?1, 'Legacy multi-instance migration completed')",
+        [LEGACY_INSTANCE_MIGRATION_VERSION],
+    )?;
+
     tx.commit()?;
     Ok(())
 }
@@ -1138,6 +1187,186 @@ mod multi_instance_tests {
                 .query_map([], |r| r.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
             assert_eq!(aliases, vec!["Alias B"]);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn interrupted_empty_instance_db_retries_legacy_migration_and_clears_stay_empty() {
+        let dir = TestDir::new();
+        let data = dir.0.join("app_data");
+        let inst = dir.0.join("VaM_Main");
+        std::fs::create_dir_all(inst.join("AddonPackages")).unwrap();
+        let inst_str = inst.to_str().unwrap();
+
+        // 1. 构造旧版 vamlibrary.db，包含包、场景内容、标签和清理保护标记
+        let legacy = Database::new(&data.join("vamlibrary.db")).unwrap();
+        let pkg_path = inst.join("AddonPackages/Creator.Recovered.1.var");
+        let lib_key = normalize_root_key(&inst.join("AddonPackages").to_string_lossy());
+        legacy
+            .with_conn(|c| {
+                insert_pkg(c, "Creator.Recovered.1", pkg_path.to_str().unwrap(), Some("KeepMe"));
+                c.execute(
+                    "INSERT INTO contents(package_id, file_path, resource_type, size_bytes) VALUES ('Creator.Recovered.1', 'Saves/scene/MidnightStage.json', 'scene', 512)",
+                    [],
+                )?;
+                c.execute(
+                    "INSERT INTO cleanup_marks(library_key, package_id, pending, protected) VALUES (?1, 'creator.recovered.1', 0, 1)",
+                    [&lib_key],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        drop(legacy);
+
+        // 2. 模拟上次首次迁移卡死被强退后残留的空实例库（存在文件，但 packages=0 且无 version=2 标记）
+        let key = instance_key(inst_str).unwrap();
+        let interrupted_db_path = instance_db_path(&data, Some(&key));
+        let empty_conn = open_connection(&interrupted_db_path).unwrap();
+        drop(empty_conn);
+
+        // 3. 重新初始化实例库应自动补迁旧库全部数据并构建对齐 rowid 的 FTS5 索引
+        let db = init_db_for_instance(&data, Some(inst_str)).unwrap();
+        db.with_read_conn(|c| {
+            let pkg_count: i64 = c.query_row("SELECT COUNT(*) FROM packages", [], |r| r.get(0))?;
+            assert_eq!(pkg_count, 1);
+            let mark_count: i64 = c.query_row("SELECT COUNT(*) FROM cleanup_marks", [], |r| r.get(0))?;
+            assert_eq!(mark_count, 1);
+            let fts_hits: i64 = c.query_row(
+                "SELECT COUNT(*) FROM packages p WHERE p.rowid IN (SELECT rowid FROM packages_fts WHERE packages_fts MATCH 'MidnightStage*')",
+                [],
+                |r| r.get(0),
+            )?;
+            assert_eq!(fts_hits, 1);
+            let has_v2: bool = c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM migration_log WHERE version = ?1)",
+                [LEGACY_INSTANCE_MIGRATION_VERSION],
+                |r| r.get(0),
+            )?;
+            assert!(has_v2);
+            Ok(())
+        })
+        .unwrap();
+
+        // 4. 模拟用户主动清空当前实例数据库（保留 migration_log version=2），再次启动不应错误迁回旧库
+        db.with_conn(|c| {
+            c.execute_batch(
+                "UPDATE fts_sync_control SET paused = 1 WHERE id = 1;
+                 DELETE FROM physical_packages;
+                 DELETE FROM contents;
+                 DELETE FROM package_tags;
+                 DELETE FROM packages;
+                 DELETE FROM packages_fts;
+                 UPDATE fts_sync_control SET paused = 0 WHERE id = 1;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        drop(db);
+
+        let reopened = init_db_for_instance(&data, Some(inst_str)).unwrap();
+        reopened
+            .with_read_conn(|c| {
+                let pkg_count: i64 = c.query_row("SELECT COUNT(*) FROM packages", [], |r| r.get(0))?;
+                assert_eq!(pkg_count, 0, "用户主动清空后重启不应再次从旧库迁回");
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn bulk_contents_indexing_and_migration_stay_fast_with_aligned_fts_rowids() {
+        let dir = TestDir::new();
+        let db = Database::new(&dir.0.join("bulk.db")).unwrap();
+        let start = std::time::Instant::now();
+
+        // 构造 60 个包 × 60 个场景/预设内容（共 3,600 行）批量写入
+        db.with_conn(|c| {
+            let tx = c.unchecked_transaction()?;
+            schema::with_fts_paused_rebuild_all(&tx, || {
+                for idx in 0..60 {
+                    let pkg = crate::models::var_package::VarPackage {
+                        id: format!("Author{idx}.Pack{idx}.1"),
+                        creator: format!("Author{idx}"),
+                        name: format!("Pack{idx}"),
+                        version: 1,
+                        file_path: format!("E:/VaM/AddonPackages/Author{idx}.Pack{idx}.1.var"),
+                        size_bytes: 1024,
+                        meta: None,
+                        resource_types: vec!["scene".into(), "appearance".into()],
+                        contents: (0..60)
+                            .map(|j| {
+                                (
+                                    if j % 2 == 0 {
+                                        format!("Saves/scene/Stage_{idx}_{j}.json")
+                                    } else {
+                                        format!("Custom/Atom/Person/Appearance/Preset_Look_{idx}_{j}.vap")
+                                    },
+                                    128,
+                                )
+                            })
+                            .collect(),
+                        created_time: "2026-01-01T00:00:00Z".into(),
+                        modified_time: "2026-01-01T00:00:00Z".into(),
+                        scan_time: "2026-01-01T00:00:00Z".into(),
+                    };
+                    crate::services::resource_files::index_parsed_package(&tx, &pkg)?;
+                }
+                Ok(())
+            })?;
+            tx.commit()?;
+            Ok(())
+        })
+        .unwrap();
+
+        let elapsed = start.elapsed();
+        assert!(
+            elapsed < std::time::Duration::from_secs(5),
+            "批量写入 3,600 行内容并构建 FTS5 耗时异常: {:?}",
+            elapsed
+        );
+
+        // 单包覆盖更新（不经过外层 paused），验证单包刷新与 rowid 对齐
+        db.with_conn(|c| {
+            let updated = crate::models::var_package::VarPackage {
+                id: "Author59.Pack59.1".into(),
+                creator: "Author59".into(),
+                name: "Pack59".into(),
+                version: 1,
+                file_path: "E:/VaM/AddonPackages/Author59.Pack59.1.var".into(),
+                size_bytes: 2048,
+                meta: None,
+                resource_types: vec!["scene".into()],
+                contents: vec![("Saves/scene/RenamedFinale.json".into(), 256)],
+                created_time: "2026-01-01T00:00:00Z".into(),
+                modified_time: "2026-01-02T00:00:00Z".into(),
+                scan_time: "2026-01-01T00:00:00Z".into(),
+            };
+            crate::services::resource_files::index_parsed_package(c, &updated)?;
+            Ok(())
+        })
+        .unwrap();
+
+        db.with_read_conn(|c| {
+            let mismatches: i64 = c.query_row(
+                "SELECT COUNT(*) FROM packages p LEFT JOIN packages_fts f ON f.rowid = p.rowid WHERE f.rowid IS NULL",
+                [],
+                |r| r.get(0),
+            )?;
+            assert_eq!(mismatches, 0, "packages_fts.rowid 必须与 packages.rowid 严格一致");
+            let hit_new: i64 = c.query_row(
+                "SELECT COUNT(*) FROM packages p WHERE p.rowid IN (SELECT rowid FROM packages_fts WHERE packages_fts MATCH 'RenamedFinale*')",
+                [],
+                |r| r.get(0),
+            )?;
+            assert_eq!(hit_new, 1);
+            let hit_old: i64 = c.query_row(
+                "SELECT COUNT(*) FROM packages p WHERE p.rowid IN (SELECT rowid FROM packages_fts WHERE packages_fts MATCH 'Stage_59_0*')",
+                [],
+                |r| r.get(0),
+            )?;
+            assert_eq!(hit_old, 0);
             Ok(())
         })
         .unwrap();
