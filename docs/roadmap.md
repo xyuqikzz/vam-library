@@ -58,49 +58,54 @@
 
 ## v0.2.0 — 诊断自愈与日常高频能力
 
-> 复用已有底层能力并打通跨页面闭环，提升日常使用频率。
+> 复用已有底层能力并打通跨页面闭环，提升日常使用频率。（已在 `0.1.5` 分支完成全部开发与自动化验证）
 
 ### 1. 库内已损坏包就地修复
-- 将 `v0.1.4` 在「快捷入库」中验证成熟的 `metadata_repair` 引擎扩展到已安装资源库。
-- 接入入口：仪表盘健康报告（`HealthStatus.vue`）、资源清理页「有问题」筛选视图、下载中心带 `meta.json` 警告的已完成任务。
-- 安全策略：沿用“先预览变更位置与合并结果 → 确认后原包移入回收站 → 写入修复副本并重建索引”的保守链路；存在结构冲突或文件缺失时维持显式拦截与确认。
+- [x] 将 `v0.1.4` 在「快捷入库」中验证成熟的 `metadata_repair` 引擎扩展到已安装资源库（`preview_installed_packages_repair` / `execute_installed_packages_repair`）。
+- [x] 接入入口：仪表盘健康报告（`HealthStatus.vue`）、资源清理页「有问题」筛选视图、下载中心带 `meta.json` 警告的已完成任务，统一复用 `LibraryRepairModal.vue`。
+- [x] 安全策略：执行前校验对应 VaM 实例未运行与目标文件未变更；先预览变更位置与合并结果 → 确认后原包移入回收站 → 写入修复副本并重建索引；存在结构冲突或清单缺失文件时维持显式拦截与逐包确认。
 
 ### 2. Hub 已安装包版本更新检测（Update Checker）
-- 复用 `hub.rs` 查询与本地 SQLite 版本索引，对比已安装资源与 VaM Hub 最新版本。
-- 支持按资源类型 / 作者筛选、标记“忽略此包更新 / 忽略此版本”、查看可更新体积，以及一键将目标版本加入下载队列（下载完成后可选将旧版本移入回收站，同时尊重固定版本依赖保护规则）。
+- [x] 新增 `hub_update_ignores` 表（支持忽略整个包或忽略指定版本），复用 `commands/hub.rs` 并发限流批量比对本地已安装 `creator.name` 与 VaM Hub 最新版本，支持实时进度与取消。
+- [x] 在线 Hub 页面新增「更新检测」视图（`HubUpdateChecker.vue`）：支持按资源类型 / 作者筛选、查看体积差、管理忽略规则、一键加入下载队列；下载完成后可选将旧版本移入回收站，同时严格尊重固定版本依赖保护规则。
 
 ### 3. 客户端更新检查与插件同步提醒
-- 启动或设置页手动检查 GitHub Releases 最新版本，展示更新摘要与下载入口。
-- 当新版本包含内置 `SceneBrowser` 插件升级时，明确提示用户同步更新游戏内插件。
-- 评估后续接入 `tauri-plugin-updater` 与构建签名流程。
+- [x] 新增只读命令 `check_client_update` 检查 GitHub Releases 最新版本（`xyuqikzz/vam-library`），在 `SettingsView.vue` 与启动非侵入通知中展示版本对比、更新摘要与下载跳转。
+- [x] 当检测到新版本包含内置 `SceneBrowser` 插件升级或当前目录已装旧版插件时，明确提示用户同步更新游戏内插件。
+- [ ] 后续可选演进：评估接入 `tauri-plugin-updater` 与构建签名流程。
 
 ### 4. 恢复并完善标签体系
-- 基于既有 `package_tags` 表与命令，重新在包详情与资源浏览页打通标签增删、按标签筛选、批量打标，以及结合清理页按标签保护或筛选。
+- [x] 基于既有 `package_tags` 表与 `list_all_tags` / `set_package_tags`，补齐后端 `batch_update_package_tags` 批量打标命令。
+- [x] 在 `PackageDetails.vue` 恢复单包标签增删编辑，在 `PackagesView.vue` 恢复按标签筛选，在 `CleanupView.vue` / `CleanupToolbar.vue` 支持按标签筛选、批量打标与按标签保护。
 
 ---
 
 ## v0.3.0 — 大库性能、轻量按需方案与工作流闭环
 
-> 面向数千至上万 `.var` / 数百 GB 资源库的重度玩家，解决游戏启动慢、大库检索弱与非 Hub 资源入库繁琐问题。
+> 面向数千至上万 `.var` / 数百 GB 资源库的重度玩家，解决游戏启动慢、大库检索弱与非 Hub 资源入库繁琐问题。（已在 `0.1.5` 分支完成全部开发与自动化验证）
 
 ### 1. 轻量按需启用 / 禁用（`.var.disabled`）与场景 Profile
-- 用 VAM 原生支持的 `.var.disabled` 机制替代早期高复杂度的目录迁移/符号链接托管模式，无跨目录移动与链接权限风险。
-- 支持单包/批量启用与禁用，以及创建“场景 / 玩法方案（Profile）”：选中若干核心场景或预设时，利用现有依赖图自动计算全量传递依赖闭包，一键仅启用所需资源包以大幅缩短游戏冷启动时间。
+- [x] 基于 VAM 原生支持的 `.var.disabled` 后缀实现无跨目录移动、无符号链接权限风险的单包/批量启用与禁用（`toggle_packages_enabled` / `enable_all_packages`）。
+- [x] 新增 `scene_profiles` 与 `profile_state` 表及管理界面 `ProfilesView.vue`：选中若干核心场景或预设时，利用现有 `DependencyIndex` 自动计算全量传递依赖闭包，预览后校验游戏未运行并一键启用所需资源包、禁用其余包，同时保存可回滚状态快照。
+- [x] 全链路适配 `package_identity`、`scanner`、`var_parser`、`resource_files`、`resource_cleanup`、`dedup_analysis`、`resource_dedup`、`game_content`、`migration`、`ingestion`、`repair`、`watcher`，确保 `.var.disabled` 包被完整索引（标记禁用态）、正常参与依赖检查与去重，不被误判损坏也不绕过清理保护。
 
 ### 2. 大库检索、后端分页与数据库并发优化
-- **深度检索与筛选**：引入 SQLite FTS5，支持同时检索包名、作者、标签、描述、包内场景名与预设文件名，并组合体积区间、缺失依赖状态、资源类型等多条件筛选。
-- **查询下沉**：将 `StatisticsView` 的目录/作者/体积聚合和 `PackagesView` 的分页筛选逐步从前端全量数组计算下沉至 SQL。
-- **读写分离连接**：当前数据库虽已开启 WAL 模式，但全应用仍共用单一 `Mutex<Connection>`（`src-tauri/src/db/mod.rs`）；拆分为单写连接 + 只读连接池，避免扫描、下载与清理后台索引阻塞前端浏览。
+- [x] **读写分离连接**：将 `src-tauri/src/db/mod.rs` 改造为单写连接 + WAL 模式并发只读连接池（`ReadPool`），在 `Database::switch_instance` 切换实例时原子递增代数、清空并关闭旧实例只读句柄，杜绝句柄泄漏与串实例。
+- [x] **深度检索与后端分页**：在 `db/schema.rs` 引入 SQLite FTS5 虚表 `packages_fts` 与 `packages`/`package_tags`/`contents` 自动同步触发器，新增 `query_packages_page` 支持同时检索包名、作者、标签、描述、包内场景名与预设名，并组合类型、目录、标签、启用状态、体积区间、缺失依赖、问题包、收藏等后端筛选与分页。
+- [x] **查询下沉**：新增 `get_library_statistics` 将 `StatisticsView.vue` 统计聚合下沉至 SQL，`PackagesView.vue` 接入后端受控分页与筛选。
 
 ### 3. 压缩包快捷入库整合
-- 评估并复用后端现有的 `src-tauri/src/commands/unpack.rs` 能力，在「快捷入库」和拖拽入库流程中自动识别 `.zip` / `.7z` / `.rar`（含伪装图片后缀的嵌套归档），预览提取出的 `.var` 包并统一走现有去重、版本比对与元数据修复入库链路。
+- [x] 复用 `src-tauri/src/commands/unpack.rs` 能力，打通 `ingestion.rs`、`IngestionView.vue` 与 `ExternalImportPrompt.vue`，支持选择或拖入 `.zip` / `.7z` / `.rar`（含伪装图片后缀的嵌套归档），在隔离临时目录提取 `.var` 后走现有入库预览、去重、版本比对与元数据修复链路。
+- [x] 任何取消、失败、覆盖或完成后通过 RAII 临时目录和 `cancel_ingestion_preview` 彻底清理临时提取目录；缺少外部 `7z`/解压器时给出明确报错指引。
 
 ### 4. 分享与依赖清单双向闭环
-- 扩展 `ShareModal` 支持多选包或按标签批量导出依赖 ZIP。
-- 新增“导入包清单（`.txt`）或本地 `.json` 场景”入口：自动与本地索引比对，列出缺失项并一键推送至「依赖补全」从 Hub 批量下载。
+- [x] 扩展 `commands/share.rs` 与 `ShareModal.vue`，支持单包、多选包或按标签批量合并计算依赖闭包并导出 ZIP（附 `vam_share_manifest.txt`）。
+- [x] 在 `DependencyCompletionView.vue` 新增「导入包清单（`.txt`）或本地 `.json` 场景」入口（`analyze_external_dependency_source`），自动解析并与本地索引比对缺失/低版本缺口，一键推送至 Hub 补全下载队列。
 
 ### 5. 与 `SceneBrowser` 游戏内插件深化联动
-- 复用现有 TSV 同步机制，将桌面端维护的标签、收藏分组或缺失依赖标记同步给游戏内场景浏览器，让桌面整理结果直接在游戏内可用。
+- [x] 扩展 `src-tauri/src/services/scene_browser_index.rs` 原子导出 `package-meta.tsv`（同步当前实例内包的标签与基于 `DependencyIndex` 计算的缺失依赖数）。
+- [x] 升级 `mods/SceneBrowser` 至 `1.3.0`（CLR 2 / C# 5 / 确定性构建 / 9 个 Harmony hook 契约不变），支持游戏内「按标签浏览」虚拟导航、「仅看缺少依赖」筛选及可见场景卡片缺失依赖角标展示，缺失 TSV 时优雅降级，并已通过本机 VaM 环境构建、规则测试、Mono 运行时探针与安装往返测试。
+- [ ] **实机窗口验收**：待用户启动 VaM 游戏窗口实机体验 `SceneBrowser 1.3.0` 标签筛选、缺失依赖角标以及 `.var.disabled` Profile 启动效果。
 
 ---
 
