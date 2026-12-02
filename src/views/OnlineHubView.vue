@@ -2,7 +2,12 @@
   <div class="online-hub-view animate-fadeIn b2-page">
     <PageHeader :title="$t('sidebar.onlineHub')">
       <template #actions>
-        <div class="hub-search-bar">
+        <UiSegmented
+          v-model="activeHubTab"
+          :options="hubTabOptions"
+          :label="$t('sidebar.onlineHub')"
+        />
+        <div v-if="activeHubTab === 'browse'" class="hub-search-bar">
           <UiInput
             v-model="searchQuery"
             type="text"
@@ -18,7 +23,7 @@
           </UiButton>
         </div>
       </template>
-      <template #filters>
+      <template v-if="activeHubTab === 'browse'" #filters>
         <div class="hub-filters">
         <!-- Pricing Filter -->
         <div class="filter-group">
@@ -63,6 +68,8 @@
       </template>
     </PageHeader>
     <div class="b2-page-body">
+      <HubUpdatesPanel v-if="activeHubTab === 'updates'" />
+      <template v-else>
       <!-- Header Controls -->
 
       <!-- Error State -->
@@ -618,6 +625,7 @@
           </UiButton>
         </template>
       </UiModal>
+      </template>
     </div>
   </div>
 </template>
@@ -629,6 +637,8 @@ import PageHeader from '@/components/layout/PageHeader.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiInput from '@/components/ui/UiInput.vue'
 import UiCheckbox from '@/components/ui/UiCheckbox.vue'
+import UiSegmented from '@/components/ui/UiSegmented.vue'
+import HubUpdatesPanel from '@/components/HubUpdatesPanel.vue'
 import Icon from '@/components/ui/Icon.vue'
 import { parseSizeValue as parseSizeStringToBytes } from '@/utils/bytes'
 import { formatDescription } from '@/utils/hubDescription'
@@ -650,6 +660,11 @@ const localLibraryStore = useLocalLibraryStore()
 const router = useRouter()
 const { t } = useI18n()
 const notify = useNotification()
+const activeHubTab = ref('browse')
+const hubTabOptions = computed(() => [
+  { value: 'browse', label: t('online.tabs.browse') },
+  { value: 'updates', label: t('online.tabs.updates') },
+])
 
 const { vamRootPath } = storeToRefs(appStore)
 const { packages: localPackages } = storeToRefs(localLibraryStore)

@@ -29,6 +29,7 @@ pub fn run() {
         .manage(commands::migration::MigrationState::default())
         .manage(commands::ingestion::IngestionState::default())
         .manage(commands::repair::LibraryRepairState::default())
+        .manage(commands::hub_updates::HubUpdateCheckState::default())
         .setup(|app| {
             // Initialize database scoped to the active VAM instance
             let app_data_dir = app.path().app_data_dir()?;
@@ -161,6 +162,11 @@ pub fn run() {
             commands::hub::verify_hub_login_status,
             commands::hub::browse_hub_packages,
             commands::hub::download_hub_file,
+            commands::hub_updates::check_hub_updates,
+            commands::hub_updates::cancel_hub_update_check,
+            commands::hub_updates::list_hub_update_ignores,
+            commands::hub_updates::set_hub_update_ignore,
+            commands::hub_updates::remove_hub_update_ignore,
             commands::download::get_download_queue,
             commands::download::add_to_download_queue,
             commands::download::pause_download,

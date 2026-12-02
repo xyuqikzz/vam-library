@@ -23,6 +23,7 @@ export interface DownloadItem {
   temp_path: string | null
   install_mode: string | null
   indexed: boolean
+  trash_old_versions?: boolean
 }
 
 export interface ProgressPayload {
@@ -114,7 +115,8 @@ export const useDownloadStore = defineStore('download', () => {
       final_path: null,
       temp_path: null,
       install_mode: null,
-      indexed: false
+      indexed: false,
+      trash_old_versions: Boolean(item.trash_old_versions),
     }))
     
     try {

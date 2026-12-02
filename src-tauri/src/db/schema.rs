@@ -142,6 +142,15 @@ CREATE TABLE IF NOT EXISTS on_demand_state (
 );
 ";
 
+const CREATE_HUB_UPDATE_IGNORES_TABLE: &str = "
+CREATE TABLE IF NOT EXISTS hub_update_ignores (
+    package_key     TEXT NOT NULL,
+    ignored_version INTEGER NOT NULL DEFAULT 0,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (package_key, ignored_version)
+);
+";
+
 /// Index creation statements for query performance
 const CREATE_INDEXES: &str = "
 CREATE INDEX IF NOT EXISTS idx_packages_creator ON packages(creator);
@@ -162,6 +171,7 @@ CREATE INDEX IF NOT EXISTS idx_on_demand_plans_updated ON on_demand_plans(update
 CREATE INDEX IF NOT EXISTS idx_resource_migration_task ON resource_migration_log(task_id);
 CREATE INDEX IF NOT EXISTS idx_cleanup_trash_restored ON cleanup_trash(restored_at);
 CREATE INDEX IF NOT EXISTS idx_package_tags_tag ON package_tags(tag);
+CREATE INDEX IF NOT EXISTS idx_hub_update_ignores_key ON hub_update_ignores(package_key);
 ";
 
 /// Execute all CREATE TABLE and CREATE INDEX statements
@@ -297,6 +307,11 @@ pub fn create_tables(conn: &Connection) -> Result<(), AppError> {
     conn.execute_batch(CREATE_ON_DEMAND_STATE_TABLE)
         .map_err(|e| {
             AppError::Database(format!("Failed to create on_demand_state table: {}", e))
+        })?;
+
+    conn.execute_batch(CREATE_HUB_UPDATE_IGNORES_TABLE)
+        .map_err(|e| {
+            AppError::Database(format!("Failed to create hub_update_ignores table: {}", e))
         })?;
 
     conn.execute_batch(CREATE_INDEXES)

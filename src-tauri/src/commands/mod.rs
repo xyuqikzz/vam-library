@@ -5,6 +5,7 @@ pub mod external_import;
 pub mod game_mods;
 pub mod game_content;
 pub mod hub;
+pub mod hub_updates;
 pub mod ingestion;
 pub mod library_events;
 pub mod migration;

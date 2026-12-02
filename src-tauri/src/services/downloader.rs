@@ -49,6 +49,8 @@ pub struct DownloadItem {
     pub indexed: bool, // 下载完成后是否已写入本地索引
     #[serde(default)]
     pub warning_msg: Option<String>, // 已保存文件的元数据/入库警告
+    #[serde(default)]
+    pub trash_old_versions: bool, // 下载并入库成功后是否将不受固定依赖保护的旧版本移入回收站
 }
 
 #[derive(Debug, Clone)]
@@ -873,7 +875,7 @@ fn finish_saved_download(
     mode: &str,
 ) -> Result<(), String> {
     let size = std::fs::metadata(target).map_err(|e| e.to_string())?.len();
-    let (indexed, warning) = match index_downloaded_package_with_warning(app, target) {
+    let (indexed, mut warning) = match index_downloaded_package_with_warning(app, target) {
         Ok(warning) => (true, warning),
         Err(error) => (
             false,
@@ -883,6 +885,24 @@ fn finish_saved_download(
             )),
         ),
     };
+    if indexed && item.trash_old_versions {
+        match crate::commands::hub_updates::retire_old_versions_after_download(app, item, target) {
+            Ok(Some(note)) => {
+                warning = match warning {
+                    Some(existing) => Some(format!("{}\n{}", existing, note)),
+                    None => Some(note),
+                };
+            }
+            Ok(None) => {}
+            Err(err) => {
+                let note = format!("新版本已安装，但未能移走旧版本：{}", err);
+                warning = match warning {
+                    Some(existing) => Some(format!("{}\n{}", existing, note)),
+                    None => Some(note),
+                };
+            }
+        }
+    }
     {
         let mut queue = manager.lock_queue()?;
         if let Some(task) = queue.iter_mut().find(|i| i.id == item.id) {
