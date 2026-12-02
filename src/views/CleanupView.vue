@@ -134,19 +134,29 @@
               </div>
               <div v-if="!standaloneMode && issueFilter" class="issue-hint">
                 <p class="issue-hint-text">{{ t(`cleanup.issues.help.${issueFilter}`) }}</p>
-                <UiButton
-                  v-if="(issueFilter === 'invalid' || issueFilter === 'invalidName' || issueFilter === 'damaged') && filteredPackages.length"
-                  :disabled="app.isScanning || library.loading"
-                  @click="cleanup.openPreview(filteredPackages.map(pkg => pkg.id))"
-                >
-                  {{ t('cleanup.issues.cleanAll', { count: filteredPackages.length }) }}
-                </UiButton>
-                <UiButton v-else-if="issueFilter === 'copies'" @click="tab = 'dedup'">
-                  {{ t('cleanup.issues.openDedup') }}
-                </UiButton>
-                <UiButton v-else-if="issueFilter === 'missingDeps'" @click="router.push('/dependency-completion')">
-                  {{ t('cleanup.issues.completeDependencies') }}
-                </UiButton>
+                <div class="issue-hint-actions">
+                  <UiButton
+                    v-if="issueFilter === 'damaged' && repairableDamagedPaths.length"
+                    variant="secondary"
+                    :disabled="app.isScanning || library.loading"
+                    @click="openCleanupRepair"
+                  >
+                    {{ t('ingestionRepair.check') }}
+                  </UiButton>
+                  <UiButton
+                    v-if="(issueFilter === 'invalid' || issueFilter === 'invalidName' || issueFilter === 'damaged') && filteredPackages.length"
+                    :disabled="app.isScanning || library.loading"
+                    @click="cleanup.openPreview(filteredPackages.map(pkg => pkg.id))"
+                  >
+                    {{ t('cleanup.issues.cleanAll', { count: filteredPackages.length }) }}
+                  </UiButton>
+                  <UiButton v-else-if="issueFilter === 'copies'" @click="tab = 'dedup'">
+                    {{ t('cleanup.issues.openDedup') }}
+                  </UiButton>
+                  <UiButton v-else-if="issueFilter === 'missingDeps'" @click="router.push('/dependency-completion')">
+                    {{ t('cleanup.issues.completeDependencies') }}
+                  </UiButton>
+                </div>
               </div>
             </div>
           </template>
@@ -174,6 +184,12 @@
       </div>
       <div v-else class="dedup-surface"><DeduplicationView /></div>
     </div>
+    <LibraryRepairModal
+      :open="repairModalOpen"
+      :file-paths="repairModalPaths"
+      @close="repairModalOpen = false"
+      @repaired="handleCleanupRepaired"
+    />
   </div>
 </template>
 <script setup lang="ts">
@@ -200,6 +216,7 @@ import { useAppStore } from '@/stores/app'
 import { useNotification } from '@/composables/useNotification'
 import ResourceDisplay from '@/components/ResourceDisplay.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
+import LibraryRepairModal from '@/components/LibraryRepairModal.vue'
 import DeduplicationView from './DeduplicationView.vue'
 const { t } = useI18n()
 const router = useRouter()
@@ -223,6 +240,8 @@ function toggleExcludedType(type: string) {
 const markFilter = ref('all')
 const selectedTag = ref('')
 const protectingTag = ref(false)
+const repairModalOpen = ref(false)
+const repairModalPaths = ref<string[] | undefined>(undefined)
 const sortBy = ref('size')
 const issueFilter = ref<IssueFilter | null>(null)
 const availableTags = computed(() => {
@@ -240,6 +259,21 @@ const unprotectedTaggedIds = computed(() => {
     .filter(pkg => (pkg.tags || []).includes(selectedTag.value) && !cleanup.protectedIds.has(pkg.id.toLowerCase()))
     .map(pkg => pkg.id)
 })
+const repairableDamagedPaths = computed(() => {
+  if (issueFilter.value !== 'damaged') return []
+  const paths = filteredPackages.value
+    .map(pkg => pkg.file_path)
+    .filter((p): p is string => Boolean(p))
+  return [...new Set(paths)]
+})
+function openCleanupRepair() {
+  if (!repairableDamagedPaths.value.length) return
+  repairModalPaths.value = repairableDamagedPaths.value
+  repairModalOpen.value = true
+}
+async function handleCleanupRepaired() {
+  await Promise.all([library.refreshAll('refreshing'), cleanup.loadHealth()])
+}
 async function protectSelectedTag() {
   const tag = selectedTag.value
   const ids = unprotectedTaggedIds.value
@@ -462,6 +496,12 @@ onUnmounted(() => cleanup.unwatchIndexStatus())
 .cleanup-view {
   display: flex;
   flex-direction: column;
+}
+.issue-hint-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-item);
+  flex-wrap: wrap;
 }
 h1 {
   font-size: var(--text-xl);

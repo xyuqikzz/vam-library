@@ -140,6 +140,14 @@
             <div v-if="noticeOf(item)" class="task-notice" :class="noticeOf(item)!.tone" role="status">
               <Icon name="warning" :size="14" />
               <span class="notice-text">{{ noticeOf(item)!.text }}</span>
+              <UiButton
+                v-if="canRepairDownload(item)"
+                size="sm"
+                variant="secondary"
+                @click="openDownloadRepair(item)"
+              >
+                {{ $t('ingestionRepair.check') }}
+              </UiButton>
               <details v-if="noticeOf(item)!.detail" class="notice-detail">
                 <summary>{{ $t('download.card.details') }}</summary>
                 <p>{{ noticeOf(item)!.detail }}</p>
@@ -160,6 +168,12 @@
         </EmptyState>
       </section>
     </div>
+    <LibraryRepairModal
+      :open="repairOpen"
+      :file-paths="repairPaths"
+      @close="repairOpen = false"
+      @repaired="handleDownloadRepaired"
+    />
   </div>
 </template>
 
@@ -176,6 +190,8 @@ import { useAppStore } from '@/stores/app'
 import { useNotification } from '@/composables/useNotification'
 import StatCard from '@/components/common/StatCard.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import LibraryRepairModal from '@/components/LibraryRepairModal.vue'
+import { useLocalLibraryStore } from '@/stores/localLibrary'
 
 const downloadStore = useDownloadStore()
 const appStore = useAppStore()
@@ -183,6 +199,26 @@ const router = useRouter()
 const notify = useNotification()
 const { t } = useI18n()
 const activeTab = ref<'all' | 'active' | 'completed'>('active')
+const localLibraryStore = useLocalLibraryStore()
+const repairOpen = ref(false)
+const repairPaths = ref<string[] | undefined>(undefined)
+
+function canRepairDownload(item: DownloadItem): boolean {
+  return item.status === 'Completed' && Boolean(item.final_path) && Boolean(item.warning_msg) && /meta\.json/i.test(item.warning_msg || '')
+}
+
+function openDownloadRepair(item: DownloadItem) {
+  if (!item.final_path) return
+  repairPaths.value = [item.final_path]
+  repairOpen.value = true
+}
+
+async function handleDownloadRepaired() {
+  await Promise.all([
+    downloadStore.fetchQueue(),
+    localLibraryStore.refreshAll('refreshing'),
+  ])
+}
 
 const targetLabel = computed(() => {
   const context = appStore.installContext

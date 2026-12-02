@@ -28,6 +28,7 @@ pub fn run() {
         .manage(commands::cleanup::CleanupState::default())
         .manage(commands::migration::MigrationState::default())
         .manage(commands::ingestion::IngestionState::default())
+        .manage(commands::repair::LibraryRepairState::default())
         .setup(|app| {
             // Initialize database scoped to the active VAM instance
             let app_data_dir = app.path().app_data_dir()?;
@@ -99,6 +100,8 @@ pub fn run() {
             commands::scan::stop_file_watcher,
             commands::packages::get_dashboard_stats,
             commands::packages::find_corrupted_packages,
+            commands::repair::preview_library_repair,
+            commands::repair::execute_library_repair,
             commands::packages::list_packages,
             commands::packages::get_package_summary,
             commands::packages::quick_delete_package,

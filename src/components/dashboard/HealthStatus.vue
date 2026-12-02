@@ -2,6 +2,7 @@
 import { useRouter } from 'vue-router'
 import UiButton from '@/components/ui/UiButton.vue'
 import Icon from '@/components/ui/Icon.vue'
+import LibraryRepairModal from '@/components/LibraryRepairModal.vue'
 
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -12,7 +13,7 @@ const props = defineProps<{
   corrupted: number
   duplicates: number
   missingList: Array<{ depends_on_id: string; package_id: string }>
-  corruptedList: Array<{ package_id: string; error: string }>
+  corruptedList: Array<{ package_id: string; file_path?: string; error: string }>
 }>()
 
 const { t } = useI18n()
@@ -20,6 +21,24 @@ const notify = useNotification()
 
 const showMissing = ref(false)
 const showCorrupted = ref(false)
+const emit = defineEmits<{ repaired: [] }>()
+const repairOpen = ref(false)
+const repairFilePaths = ref<string[] | undefined>(undefined)
+
+function openRepairAll() {
+  const paths = props.corruptedList.map(item => item.file_path).filter((p): p is string => Boolean(p))
+  repairFilePaths.value = paths.length ? paths : undefined
+  repairOpen.value = true
+}
+
+function openRepairSingle(filePath?: string) {
+  repairFilePaths.value = filePath ? [filePath] : undefined
+  repairOpen.value = true
+}
+
+function handleRepaired() {
+  emit('repaired')
+}
 
 const totalIssues = computed(() => props.missing + props.corrupted + props.duplicates)
 
@@ -82,6 +101,14 @@ const mostMissing = computed(() => { const counts = new Map<string, number>(); f
       <UiButton
         variant="secondary"
         size="sm"
+        :disabled="!corrupted"
+        @click="openRepairAll"
+      >
+        {{ t('ingestionRepair.check') }}
+      </UiButton>
+      <UiButton
+        variant="secondary"
+        size="sm"
         :aria-expanded="showCorrupted"
         @click="showCorrupted = !showCorrupted"
       >
@@ -97,8 +124,18 @@ const mostMissing = computed(() => { const counts = new Map<string, number>(); f
       </UiButton>
     </div>
     <div v-if="showCorrupted" class="health-detail">
-      <div v-for="pkg in corruptedList" :key="pkg.package_id" class="corrupted-row">
-        <strong>{{ pkg.package_id }}</strong>
+      <div v-for="pkg in corruptedList" :key="pkg.file_path || pkg.package_id" class="corrupted-row">
+        <div class="corrupted-row-head">
+          <strong>{{ pkg.package_id }}</strong>
+          <UiButton
+            v-if="pkg.file_path"
+            variant="ghost"
+            size="sm"
+            @click="openRepairSingle(pkg.file_path)"
+          >
+            {{ t('ingestionRepair.check') }}
+          </UiButton>
+        </div>
         <p>{{ pkg.error }}</p>
       </div>
       <p v-if="!corruptedList.length">{{ t('ui.noData') }}</p>
@@ -128,6 +165,12 @@ const mostMissing = computed(() => { const counts = new Map<string, number>(); f
         />
       </div>
     </section>
+    <LibraryRepairModal
+      :open="repairOpen"
+      :file-paths="repairFilePaths"
+      @close="repairOpen = false"
+      @repaired="handleRepaired"
+    />
   </div>
 </template><style scoped>
 .health-status {
@@ -201,6 +244,12 @@ button.health-label:hover strong {
 .corrupted-row {
   margin-bottom: var(--space-2);
   overflow-wrap: anywhere;
+}
+.corrupted-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-item);
 }
 .corrupted-row p {
   color: var(--color-error);

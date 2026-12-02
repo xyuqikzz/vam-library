@@ -203,6 +203,7 @@ const totalIssues = computed(() => stats.value.missing_dependencies + stats.valu
                   :duplicates="stats.duplicate_resources"
                   :missing-list="missingDependenciesList"
                   :corrupted-list="corruptedPackagesList"
+                  @repaired="localLibraryStore.refreshAll('refreshing')"
                 />
                 </div>
               </section>

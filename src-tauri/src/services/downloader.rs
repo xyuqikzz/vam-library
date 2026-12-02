@@ -310,6 +310,35 @@ impl DownloadManager {
         }
     }
 
+    /// 清除指定路径已完成任务的元数据警告，并在有变更时持久化与通知前端。
+    pub fn clear_warnings_for_paths(&self, repaired_paths: &[String]) {
+        if repaired_paths.is_empty() {
+            return;
+        }
+        let target_keys: std::collections::HashSet<String> = repaired_paths
+            .iter()
+            .map(|p| crate::services::resource_files::path_key(p))
+            .collect();
+        let mut changed = false;
+        if let Ok(mut queue) = self.lock_queue() {
+            for item in queue.iter_mut() {
+                if item.status == DownloadStatus::Completed && item.warning_msg.is_some() {
+                    if let Some(ref final_path) = item.final_path {
+                        if target_keys.contains(&crate::services::resource_files::path_key(final_path)) {
+                            item.warning_msg = None;
+                            item.indexed = true;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        }
+        if changed {
+            self.save_queue_to_disk();
+            self.emit_queue_updated();
+        }
+    }
+
     /// 添加下载任务，并执行版本去重检查。
     pub fn add_item_with_dedup(&self, mut item: DownloadItem) -> Result<AddResult, String> {
         let app = match &self.app_handle {
