@@ -19,6 +19,9 @@ export interface IngestionPreview {
   repair_checked?: boolean
   repair_issues?: { source: string; problem: { code: string; detail: string } }[]
   groups: IngestionGroup[]
+  extracted_archive_count?: number
+  extracted_var_count?: number
+  nested_archive_count?: number
 }
 
 /** Metadata from the exact file in the preview, including files outside the library. */

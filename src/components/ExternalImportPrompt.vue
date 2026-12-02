@@ -23,6 +23,7 @@ const navigating = ref(false)
 const error = ref('')
 const dialog = ref<InstanceType<typeof UiModal> | null>(null)
 const files = computed(() => batches.value[0] || [])
+const hasArchiveFiles = computed(() => files.value.some(path => !/\.var$/i.test(path)))
 const visible = computed(() => props.ready && files.value.length > 0 && !deferred.value && !ingestionStore.busy)
 const targetDir = computed(() => appStore.installContext?.realAddonDir || '')
 let unlisten: UnlistenFn | undefined
@@ -102,9 +103,11 @@ async function openSettings() {
     imperative
     :show-close="false"
   >
-    <h3 id="external-import-title">{{ t('ingestion.externalTitle') }}</h3>
+    <h3 id="external-import-title">
+      {{ t(hasArchiveFiles ? 'ingestion.externalArchiveTitle' : 'ingestion.externalTitle') }}
+    </h3>
     <p id="external-import-description">
-      {{ t('ingestion.externalQuestion', { count: files.length }) }}
+      {{ t(hasArchiveFiles ? 'ingestion.externalArchiveQuestion' : 'ingestion.externalQuestion', { count: files.length }) }}
     </p>
     <ul class="file-list">
       <li v-for="path in files" :key="path">{{ path }}</li>
@@ -127,7 +130,9 @@ async function openSettings() {
         </span>
       </label>
     </fieldset>
-    <p class="help">{{ t('ingestion.externalHelp') }}</p>
+    <p class="help">
+      {{ t(hasArchiveFiles ? 'ingestion.externalArchiveHelp' : 'ingestion.externalHelp') }}
+    </p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <div class="actions">
       <UiButton :disabled="navigating" autofocus @click="cancel" variant="secondary">

@@ -392,7 +392,7 @@ fn emit_progress(
     );
 }
 
-struct UnpackTempDir(PathBuf);
+pub(crate) struct UnpackTempDir(pub(crate) PathBuf);
 
 impl Drop for UnpackTempDir {
     fn drop(&mut self) {
@@ -400,7 +400,7 @@ impl Drop for UnpackTempDir {
     }
 }
 
-fn create_temp_dir(prefix: &str) -> Result<UnpackTempDir, String> {
+pub(crate) fn create_temp_dir(prefix: &str) -> Result<UnpackTempDir, String> {
     static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -498,23 +498,35 @@ fn extract_zip_to_dir(path: &Path, dest_dir: &Path) -> Result<Vec<String>, Strin
 fn extract_archive_with_external_tool(path: &Path, dest_dir: &Path) -> Result<(), String> {
     fs::create_dir_all(dest_dir).map_err(|e| format!("创建解压目录失败: {}", e))?;
 
-    let output = Command::new("tar")
+    let tar_attempt = Command::new("tar")
         .arg("-xf")
         .arg(path)
         .arg("-C")
         .arg(dest_dir)
-        .output()
-        .map_err(|e| format!("调用系统解压工具失败: {}", e))?;
+        .output();
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        let reason = if !stderr.is_empty() { stderr } else { stdout };
-        return extract_archive_with_7z(path, dest_dir)
-            .map_err(|fallback| format!("解压失败: {}; {}", reason, fallback));
-    }
+    let tar_reason = match tar_attempt {
+        Ok(output) if output.status.success() => return Ok(()),
+        Ok(output) => {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            if !stderr.is_empty() { stderr } else { stdout }
+        }
+        Err(err) => format!("tar 不可用: {}", err),
+    };
 
-    Ok(())
+    extract_archive_with_7z(path, dest_dir).map_err(|fallback| {
+        if fallback.contains("不可用") || fallback.is_empty() {
+            format!(
+                "INGESTION_MISSING_EXTRACTOR: 需要外部解压工具（7-Zip / 7z）来解压 {}，请先安装 7-Zip 并将其加入系统 PATH，或手动解压后再入库（详情：{}; {}）",
+                path.file_name().and_then(OsStr::to_str).unwrap_or("压缩包"),
+                tar_reason,
+                fallback
+            )
+        } else {
+            format!("解压失败: {}; {}", tar_reason, fallback)
+        }
+    })
 }
 
 fn extract_archive_with_7z(path: &Path, dest_dir: &Path) -> Result<(), String> {
@@ -747,6 +759,124 @@ fn copy_dir_to_target(
     }
 
     Ok(dest_root)
+}
+
+/// 判断文件是否为快捷入库支持的压缩包（不含 .var；含 .zip/.7z/.rar 及真实魔数为压缩包的伪装图片后缀）。
+pub(crate) fn is_supported_ingestion_archive(path: &Path) -> bool {
+    let ext = lower_extension(path);
+    if ext == "var" {
+        return false;
+    }
+    if matches!(ext.as_str(), "zip" | "7z" | "rar") {
+        return true;
+    }
+    if is_image_or_icon_path(&path.to_string_lossy()) {
+        return read_header(path, 8)
+            .ok()
+            .and_then(|bytes| archive_kind_from_header(&bytes))
+            .is_some();
+    }
+    false
+}
+
+/// 面向入库的隔离压缩包提取结果，持有 RAII 临时目录以确保取消/失败/完成后彻底清理。
+pub(crate) struct ExtractedIngestionBatch {
+    pub(crate) temp_dir: UnpackTempDir,
+    pub(crate) extracted_vars: Vec<PathBuf>,
+    pub(crate) archive_count: usize,
+    pub(crate) nested_archive_count: usize,
+}
+
+fn collect_nested_archives_skipping_var(root: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut archive_files = Vec::new();
+    for entry in WalkDir::new(root).follow_links(false) {
+        let entry = entry.map_err(|e| format!("遍历目录失败: {}", e))?;
+        if entry.file_type().is_symlink() || !entry.file_type().is_file() {
+            continue;
+        }
+        let path = entry.path();
+        if lower_extension(path) == "var" {
+            continue;
+        }
+        if detect_archive_kind_optional(path).is_some() {
+            archive_files.push(path.to_path_buf());
+        }
+    }
+    archive_files.sort();
+    Ok(archive_files)
+}
+
+fn unpack_nested_archives_for_ingestion(root: &Path, max_depth: usize) -> Result<usize, String> {
+    let mut unpacked_count = 0usize;
+
+    for _depth in 0..max_depth {
+        let archive_files = collect_nested_archives_skipping_var(root)?;
+        if archive_files.is_empty() {
+            return Ok(unpacked_count);
+        }
+
+        for archive_path in archive_files {
+            if !archive_path.exists() {
+                continue;
+            }
+            let kind = detect_archive_kind(&archive_path)?;
+            let normalized_archive = rename_archive_to_canonical_extension(&archive_path, kind)?;
+            let stem = normalized_archive
+                .file_stem()
+                .and_then(OsStr::to_str)
+                .unwrap_or("archive");
+            let dest_dir =
+                ensure_unique_path(&normalized_archive.parent().unwrap_or(root).join(stem))?;
+            fs::create_dir_all(&dest_dir).map_err(|e| format!("创建嵌套解压目录失败: {}", e))?;
+            extract_archive_to_dir(&normalized_archive, kind, &dest_dir)?;
+            fs::remove_file(&normalized_archive)
+                .map_err(|e| format!("清理中间压缩包失败: {}", e))?;
+            unpacked_count += 1;
+        }
+    }
+
+    Err(format!(
+        "嵌套压缩包层级超过 {} 层，已停止以避免循环解压",
+        max_depth
+    ))
+}
+
+/// 将多个压缩包（含伪装图片后缀及嵌套归档）解压至隔离临时目录并收集全部 `.var` 文件。
+pub(crate) fn extract_archives_for_ingestion(
+    archives: &[PathBuf],
+) -> Result<ExtractedIngestionBatch, String> {
+    let temp_dir = create_temp_dir("ingestion_archive")?;
+    let mut nested_archive_count = 0usize;
+
+    for (index, archive_path) in archives.iter().enumerate() {
+        let kind = detect_archive_kind(archive_path)?;
+        let sub_dir = temp_dir.0.join(format!("arc_{:04}", index));
+        fs::create_dir_all(&sub_dir).map_err(|e| format!("创建临时解压目录失败: {}", e))?;
+        extract_archive_to_dir(archive_path, kind, &sub_dir)?;
+        nested_archive_count += unpack_nested_archives_for_ingestion(&sub_dir, 8)?;
+    }
+
+    let mut extracted_vars = Vec::new();
+    for entry in WalkDir::new(&temp_dir.0).follow_links(false) {
+        let entry = entry.map_err(|e| format!("扫描临时解压目录失败: {}", e))?;
+        if entry.file_type().is_symlink() {
+            return Err(format!(
+                "压缩包解压结果包含不支持的符号链接，已拒绝入库: {}",
+                entry.path().display()
+            ));
+        }
+        if entry.file_type().is_file() && lower_extension(entry.path()) == "var" {
+            extracted_vars.push(entry.path().to_path_buf());
+        }
+    }
+    extracted_vars.sort();
+
+    Ok(ExtractedIngestionBatch {
+        temp_dir,
+        extracted_vars,
+        archive_count: archives.len(),
+        nested_archive_count,
+    })
 }
 
 #[tauri::command]

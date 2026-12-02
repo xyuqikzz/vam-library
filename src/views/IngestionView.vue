@@ -41,7 +41,7 @@
         </section>
       </Transition>
 
-      <section class="config-panel glass-panel">
+      <section class="config-panel glass-panel" :class="{ 'is-drag-over': dragOver }">
         <template v-if="sourceFiles.length">
           <span class="field-label">
             {{ t('ingestion.externalFiles', { count: sourceFiles.length }) }}
@@ -49,9 +49,14 @@
           <ul class="selected-files">
             <li v-for="path in sourceFiles" :key="path">{{ path }}</li>
           </ul>
-          <UiButton :disabled="sourceBusy" @click="chooseSource()" variant="secondary">
-            {{ t('ingestion.externalChooseFolder') }}
-          </UiButton>
+          <div class="selected-files-actions">
+            <UiButton :disabled="sourceBusy" icon="upload" class="choose-files-btn" @click="chooseFiles" variant="secondary">
+              {{ t('ingestion.chooseFiles') }}
+            </UiButton>
+            <UiButton :disabled="sourceBusy" @click="chooseSource()" variant="ghost">
+              {{ t('ingestion.externalChooseFolder') }}
+            </UiButton>
+          </div>
         </template>
         <label v-else for="ingestion-source">{{ t('ingestion.source') }}</label>
         <div v-if="!sourceFiles.length" class="directory-row">
@@ -122,7 +127,11 @@
           <UiButton :disabled="sourceBusy" size="lg" @click="chooseSource()" variant="secondary">
             {{ t('settings.browse') }}
           </UiButton>
+          <UiButton :disabled="sourceBusy" size="lg" icon="upload" class="choose-files-btn" @click="chooseFiles" variant="secondary">
+            {{ t('ingestion.chooseFiles') }}
+          </UiButton>
         </div>
+        <p class="archive-drop-hint">{{ t('ingestion.dropHint') }}</p>
         <div class="target-directory">
           <span class="field-label">{{ t('ingestion.target') }}</span>
           <p class="target-path">{{ targetDir || t('ingestion.noGame') }}</p>
@@ -173,14 +182,25 @@
         </div>
       </section>
 
-      <p v-if="error" class="error-message" role="alert">{{ error }}</p>
+      <div v-if="missingExtractorDetail" class="missing-extractor-alert" role="alert">
+        <div class="missing-extractor-head">
+          <Icon name="warning" :size="18" />
+          <strong>{{ t('ingestion.missingExtractorTitle') }}</strong>
+        </div>
+        <p>{{ t('ingestion.missingExtractorHint') }}</p>
+        <details>
+          <summary>{{ t('cleanup.errorDetails') }}</summary>
+          <p class="missing-extractor-raw">{{ missingExtractorDetail }}</p>
+        </details>
+      </div>
+      <p v-else-if="error" class="error-message" role="alert">{{ error }}</p>
       <IngestionPreviewDialog
         v-if="preview"
         :key="preview.plan_id"
         :preview="preview"
         :busy="sourceBusy"
         :consumed="consumed"
-        @close="cancelPreview"
+        @close="cancelPreview(true)"
         @execute="handleExecute"
         @repair="handlePreview(true)"
       />
@@ -294,7 +314,14 @@ const busy = computed(() => scanning.value || executing.value)
 const sourceBusy = computed(() => busy.value || choosingSource.value)
 const consumed = ref(false)
 const error = ref('')
+const dragOver = ref(false)
 const preview = ref<IngestionPreview | null>(null)
+const missingExtractorDetail = computed(() => {
+  const marker = 'INGESTION_MISSING_EXTRACTOR:'
+  const idx = error.value.indexOf(marker)
+  return idx >= 0 ? error.value.slice(idx + marker.length).trim() : ''
+})
+let unlistenDragDrop: (() => void) | null = null
 const previewOpen = ref(false)
 const progress = ref<IngestionResult | null>(null)
 const result = ref<IngestionResult | null>(null)
@@ -314,7 +341,7 @@ const rules = [
 ]
 
 watch([sourceDir, sourceFiles, mode, customFolder, targetDir, locale], () => {
-  cancelPreview()
+  cancelPreview(true)
   error.value = ''
 })
 watch([sourceBusy, previewOpen], ([isBusy, isPreviewOpen]) => {
@@ -323,10 +350,43 @@ watch([sourceBusy, previewOpen], ([isBusy, isPreviewOpen]) => {
 }, { flush: 'sync' })
 watch(() => ingestionStore.selection, applyExternalSelection, { immediate: true })
 onActivated(applyExternalSelection)
-onDeactivated(() => { cancelPreview(); resultDialog.value?.close(); closeSourceMenu() })
-onMounted(() => document.addEventListener('pointerdown', handleSourceOutsideClick))
-onUnmounted(() => document.removeEventListener('pointerdown', handleSourceOutsideClick))
+onDeactivated(() => { cancelPreview(true); resultDialog.value?.close(); closeSourceMenu() })
+onMounted(() => {
+  document.addEventListener('pointerdown', handleSourceOutsideClick)
+  void setupDragDropListener()
+})
+onUnmounted(() => {
+  document.removeEventListener('pointerdown', handleSourceOutsideClick)
+  unlistenDragDrop?.()
+  unlistenDragDrop = null
+  cancelPreview(true)
+})
 onBeforeRouteLeave(() => !sourceBusy.value)
+
+async function setupDragDropListener() {
+  try {
+    const { getCurrentWebview } = await import('@tauri-apps/api/webview')
+    const webview = getCurrentWebview()
+    if (!webview || typeof webview.onDragDropEvent !== 'function') return
+    unlistenDragDrop = await webview.onDragDropEvent((event) => {
+      if (sourceBusy.value) return
+      if (event.payload.type === 'enter' || event.payload.type === 'over') {
+        dragOver.value = true
+      } else if (event.payload.type === 'leave') {
+        dragOver.value = false
+      } else if (event.payload.type === 'drop') {
+        dragOver.value = false
+        const dropped = (event.payload.paths || []).filter(Boolean)
+        if (dropped.length > 0) {
+          sourceFiles.value = dropped
+          sourceDir.value = ''
+        }
+      }
+    })
+  } catch {
+    // 非桌面运行时或测试环境下静默跳过原生拖拽监听
+  }
+}
 
 function openSourceMenu() {
   if (sourceBusy.value) return
@@ -338,9 +398,13 @@ function closeSourceMenu() {
   activePathIndex.value = -1
 }
 
-function cancelPreview() {
+function cancelPreview(releaseBackend = false) {
+  const hadActivePreview = Boolean(preview.value)
   previewOpen.value = false
   preview.value = null
+  if (releaseBackend && hadActivePreview) {
+    void invoke('cancel_ingestion_preview').catch(() => {})
+  }
 }
 
 function handleSourceOutsideClick(event: PointerEvent) {
@@ -413,10 +477,36 @@ async function chooseSource(saveCommon = false) {
   }
 }
 
+async function chooseFiles() {
+  if (sourceBusy.value) return
+  choosingSource.value = true
+  sourceMenuError.value = ''
+  try {
+    const selected = await open({
+      directory: false,
+      multiple: true,
+      filters: [{
+        name: t('ingestion.chooseFilesFilter'),
+        extensions: ['var', 'zip', '7z', 'rar', 'jpg', 'jpeg', 'png', 'webp', 'ico'],
+      }],
+    })
+    const picked = Array.isArray(selected)
+      ? selected.filter((item): item is string => typeof item === 'string' && Boolean(item))
+      : typeof selected === 'string' && selected
+        ? [selected]
+        : []
+    if (picked.length > 0) {
+      sourceFiles.value = picked
+      sourceDir.value = ''
+    }
+  } catch (err) { error.value = String(err) }
+  finally { choosingSource.value = false }
+}
+
 async function handlePreview(repairMetadata = false) {
   if (sourceBusy.value) return
   scanning.value = true
-  cancelPreview()
+  cancelPreview(false)
   result.value = null
   progress.value = null
   resultDialog.value?.close()
@@ -430,7 +520,7 @@ async function handlePreview(repairMetadata = false) {
       preview.value = response
       previewOpen.value = true
     }
-  } catch (err) { cancelPreview(); error.value = String(err) }
+  } catch (err) { cancelPreview(false); error.value = String(err) }
   finally { scanning.value = false }
 }
 
@@ -442,7 +532,7 @@ async function handleExecute(acceptedIncompleteRepairs: string[] = []) {
   executing.value = true
   consumed.value = true
   error.value = ''
-  cancelPreview()
+  cancelPreview(false)
   let unlisten: (() => void) | undefined
   try {
     await nextTick()
@@ -490,6 +580,43 @@ p {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+}
+.config-panel.is-drag-over {
+  box-shadow: var(--ring-selected);
+}
+.selected-files-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-item);
+}
+.archive-drop-hint {
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+.missing-extractor-alert {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-item);
+  padding: var(--space-panel);
+  border-radius: var(--radius-lg);
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+  font-size: var(--text-sm);
+}
+.missing-extractor-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-item);
+  font-size: var(--text-base);
+}
+.missing-extractor-raw {
+  margin-top: var(--space-item);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 .selected-files {
   max-height: 180px;

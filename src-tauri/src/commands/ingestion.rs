@@ -1,4 +1,5 @@
 use super::migration::{localized_type_folder, target_root, MigrationMode};
+use super::unpack::{self, UnpackTempDir};
 use crate::db::Database;
 use crate::errors::AppError;
 use crate::models::resource::primary_resource_type;
@@ -56,15 +57,22 @@ pub struct IngestionPreview {
     repair_checked: bool,
     repair_issues: Vec<IngestionRepairIssue>,
     groups: Vec<IngestionGroup>,
+    extracted_archive_count: usize,
+    extracted_var_count: usize,
+    nested_archive_count: usize,
 }
 
 struct IngestionPlan {
     preview: IngestionPreview,
     source_paths: Option<Vec<String>>,
-    source_files: Vec<DiskFile>,
+    direct_source_files: Vec<DiskFile>,
+    source_archives: Vec<DiskFile>,
+    staged_files: Vec<DiskFile>,
     target_files: Vec<DiskFile>,
     excluded: HashSet<String>,
     trash: PathBuf,
+    /// 隔离解压压缩包的 RAII 临时目录；预览取消、失败、覆盖或执行完成后自动彻底清理。
+    _staging_dir: Option<UnpackTempDir>,
 }
 
 #[derive(Default)]
@@ -81,6 +89,11 @@ pub struct IngestionResult {
     errors: Vec<String>,
 }
 
+fn is_var_path(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("var"))
+}
+
 fn inventory(
     root: &Path,
     excluded: &HashSet<String>,
@@ -89,12 +102,31 @@ fn inventory(
         return Ok((vec![], vec![]));
     }
     let (mut entries, warnings) = files::inventory(root, excluded)?;
-    entries.retain(|f| {
-        Path::new(&f.path)
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("var"))
-    });
+    entries.retain(|f| is_var_path(Path::new(&f.path)));
     Ok((entries, warnings))
+}
+
+fn source_dir_inventory(
+    root: &Path,
+    excluded: &HashSet<String>,
+) -> Result<(Vec<DiskFile>, Vec<DiskFile>, Vec<String>), String> {
+    if !root.exists() {
+        return Ok((vec![], vec![], vec![]));
+    }
+    let (entries, warnings) = files::inventory(root, excluded)?;
+    let mut vars = Vec::new();
+    let mut archives = Vec::new();
+    for file in entries {
+        let path = Path::new(&file.path);
+        if is_var_path(path) {
+            vars.push(file);
+        } else if unpack::is_supported_ingestion_archive(path) {
+            archives.push(file);
+        }
+    }
+    vars.sort_by(|a, b| a.path.cmp(&b.path));
+    archives.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok((vars, archives, warnings))
 }
 
 fn within(path: &Path, root: &Path) -> bool {
@@ -108,12 +140,13 @@ fn selected_inventory(
     target: &Path,
     trash: &Path,
     excluded: &HashSet<String>,
-) -> Result<(Vec<DiskFile>, Vec<String>), String> {
+) -> Result<(Vec<DiskFile>, Vec<DiskFile>, Vec<String>), String> {
     if paths.is_empty() {
-        return Err("没有选择 VAR 文件".into());
+        return Err("没有选择 VAR 文件或压缩包".into());
     }
     let mut seen = HashSet::new();
-    let mut entries = vec![];
+    let mut vars = vec![];
+    let mut archives = vec![];
     let mut warnings = vec![];
     for value in paths {
         let path = Path::new(value);
@@ -121,11 +154,16 @@ fn selected_inventory(
             || path
                 .components()
                 .any(|c| matches!(c, std::path::Component::ParentDir))
-            || !path
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("var"))
         {
-            return Err(format!("必须选择绝对路径的 VAR 文件: {}", value));
+            return Err(format!("必须选择绝对路径的 VAR 文件或压缩包: {}", value));
+        }
+        let is_var = is_var_path(path);
+        let is_archive = !is_var && unpack::is_supported_ingestion_archive(path);
+        if !is_var && !is_archive {
+            return Err(format!(
+                "必须选择绝对路径的 VAR 文件或支持的压缩包（zip / 7z / rar / 伪装压缩包）: {}",
+                value
+            ));
         }
         files::ensure_no_links(path)?;
         let path = files::canonical_dir(path.parent().ok_or("无效文件路径")?)?
@@ -152,10 +190,16 @@ fn selected_inventory(
             ));
             continue;
         }
-        entries.push(files::fingerprint(&path)?);
+        let fp = files::fingerprint(&path)?;
+        if is_var {
+            vars.push(fp);
+        } else {
+            archives.push(fp);
+        }
     }
-    entries.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok((entries, warnings))
+    vars.sort_by(|a, b| a.path.cmp(&b.path));
+    archives.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok((vars, archives, warnings))
 }
 
 fn custom_folder(value: &str) -> Result<PathBuf, String> {
@@ -239,16 +283,50 @@ fn build_plan(
     } else {
         PathBuf::new()
     };
-    let (source_files, mut warnings) = if let Some(paths) = &config.source_files {
+    let (direct_source_files, source_archives, mut warnings) = if let Some(paths) = &config.source_files {
         selected_inventory(paths, &target, &trash, &excluded)?
     } else {
-        inventory(source.as_ref().unwrap(), &excluded)?
+        source_dir_inventory(source.as_ref().unwrap(), &excluded)?
     };
     let selected_skipped = if config.source_files.is_some() {
         warnings.len()
     } else {
         0
     };
+    // 如果输入包含压缩包（含伪装图片后缀及嵌套归档），先在隔离临时目录提取其中的 .var 文件。
+    let mut staging_dir: Option<UnpackTempDir> = None;
+    let mut staged_files: Vec<DiskFile> = Vec::new();
+    let mut staged_keys: HashSet<String> = HashSet::new();
+    let mut extracted_archive_count = 0usize;
+    let mut extracted_var_count = 0usize;
+    let mut nested_archive_count = 0usize;
+    if !source_archives.is_empty() {
+        let archive_paths: Vec<PathBuf> = source_archives
+            .iter()
+            .map(|f| PathBuf::from(&f.path))
+            .collect();
+        let batch = unpack::extract_archives_for_ingestion(&archive_paths)?;
+        extracted_archive_count = batch.archive_count;
+        nested_archive_count = batch.nested_archive_count;
+        extracted_var_count = batch.extracted_vars.len();
+        if batch.extracted_vars.is_empty() {
+            warnings.push(format!(
+                "已检查 {} 个压缩包，未在其中发现任何 .var 资源包（原压缩包保持不变）",
+                batch.archive_count
+            ));
+        } else {
+            for var_path in &batch.extracted_vars {
+                let fp = files::fingerprint(var_path)?;
+                staged_keys.insert(files::path_key(&fp.path));
+                staged_files.push(fp);
+            }
+            staged_files.sort_by(|a, b| a.path.cmp(&b.path));
+        }
+        staging_dir = Some(batch.temp_dir);
+    }
+    let mut source_files = Vec::with_capacity(direct_source_files.len() + staged_files.len());
+    source_files.extend(direct_source_files.iter().cloned());
+    source_files.extend(staged_files.iter().cloned());
     let (target_files, target_warnings) = inventory(&target, &excluded)?;
     warnings.extend(target_warnings);
     let mut families: BTreeMap<String, Vec<(DiskFile, bool, u64)>> = BTreeMap::new();
@@ -364,6 +442,22 @@ fn build_plan(
         {
             return Err(format!("目标被其他文件占用: {}", destination.display()));
         }
+        let mut retired = Vec::new();
+        for candidate in candidates.iter().skip(1) {
+            if staged_keys.contains(&files::path_key(&candidate.0.path)) {
+                // 压缩包解出的冗余或旧版本不进入回收站，避免产生指向临时目录的失效记录；原压缩包保持完整。
+                skipped += 1;
+                warnings.push(format!(
+                    "压缩包内的旧版或重复资源已跳过（原压缩包保持不变）: {}",
+                    Path::new(&candidate.0.path)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| candidate.0.path.clone())
+                ));
+            } else {
+                retired.push(candidate.0.clone());
+            }
+        }
         groups.push(IngestionGroup {
             package_id: pkg.id,
             source: winner.path.clone(),
@@ -371,7 +465,7 @@ fn build_plan(
             incoming: *incoming,
             repair,
             winner: winner.clone(),
-            retired: candidates.iter().skip(1).map(|c| c.0.clone()).collect(),
+            retired,
         });
     }
     let preview = IngestionPreview {
@@ -391,20 +485,26 @@ fn build_plan(
         repair_checked: config.repair_metadata,
         repair_issues,
         groups,
+        extracted_archive_count,
+        extracted_var_count,
+        nested_archive_count,
     };
     Ok(IngestionPlan {
         preview,
         source_paths: config.source_files.clone(),
-        source_files,
+        direct_source_files,
+        source_archives,
+        staged_files,
         target_files,
         excluded,
         trash,
+        _staging_dir: staging_dir,
     })
 }
 
 fn validate_plan(plan: &IngestionPlan) -> Result<(), String> {
     target_root(Path::new(&plan.preview.target_dir))?;
-    let (source, _) = if let Some(paths) = &plan.source_paths {
+    let (direct_source, archives, _) = if let Some(paths) = &plan.source_paths {
         selected_inventory(
             paths,
             Path::new(&plan.preview.target_dir),
@@ -412,11 +512,17 @@ fn validate_plan(plan: &IngestionPlan) -> Result<(), String> {
             &plan.excluded,
         )?
     } else {
-        inventory(Path::new(&plan.preview.source_dir), &plan.excluded)?
+        source_dir_inventory(Path::new(&plan.preview.source_dir), &plan.excluded)?
     };
     let (target, _) = inventory(Path::new(&plan.preview.target_dir), &plan.excluded)?;
-    if source != plan.source_files || target != plan.target_files {
+    if direct_source != plan.direct_source_files
+        || archives != plan.source_archives
+        || target != plan.target_files
+    {
         return Err("来源或游戏资源目录已变化，请重新预览".into());
+    }
+    for staged in &plan.staged_files {
+        files::verify(staged)?;
     }
     files::ensure_no_links(&plan.trash)?;
     for group in &plan.preview.groups {
@@ -499,6 +605,18 @@ fn execute_group(
         }
         return Err(errors.join("\n"));
     }
+    Ok(())
+}
+
+/// 主动取消当前入库预览并立即清理隔离临时解压目录。
+#[tauri::command]
+pub async fn cancel_ingestion_preview(app_handle: tauri::AppHandle) -> Result<(), String> {
+    let old_plan = {
+        let state = app_handle.state::<IngestionState>();
+        let mut guard = state.0.lock().map_err(|e| e.to_string())?;
+        guard.take()
+    };
+    drop(old_plan);
     Ok(())
 }
 
@@ -1482,5 +1600,146 @@ mod tests {
             custom_folder("收藏\\场景").unwrap(),
             PathBuf::from("收藏/场景")
         );
+    }
+
+    fn build_var_bytes(meta_json: &str, content_entry: &str) -> Vec<u8> {
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        {
+            let mut zip = zip::ZipWriter::new(&mut cursor);
+            zip.start_file("meta.json", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(meta_json.as_bytes()).unwrap();
+            zip.start_file(content_entry, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(b"{}").unwrap();
+            zip.finish().unwrap();
+        }
+        cursor.into_inner()
+    }
+
+    fn build_zip_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        {
+            let mut zip = zip::ZipWriter::new(&mut cursor);
+            for (name, data) in entries {
+                zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                zip.write_all(data).unwrap();
+            }
+            zip.finish().unwrap();
+        }
+        cursor.into_inner()
+    }
+
+    #[test]
+    fn archive_and_disguised_nested_archive_ingest_vars_and_cleanup_temp_dir() {
+        let source = TestDir::new();
+        let game = TestDir::new();
+        let cache = TestDir::new();
+
+        // 游戏目录已有旧版本 v1
+        let old_installed = var(&game, "AddonPackages/ArchAuthor.SceneX.1.var", 100, "Saves/scene/old.json");
+
+        // 构造一个包含伪装为 .jpg 的嵌套 ZIP，内含新版 v3 与冗余旧版 v2
+        let v3_bytes = build_var_bytes(r#"{"dependencies":{"D.Dep.1":{}}}"#, "Saves/scene/new.json");
+        let v2_bytes = build_var_bytes(r#"{"dependencies":{}}"#, "Saves/scene/mid.json");
+        let inner_zip = build_zip_bytes(&[
+            ("nested/ArchAuthor.SceneX.3.var", &v3_bytes),
+            ("nested/ArchAuthor.SceneX.2.var", &v2_bytes),
+        ]);
+        let outer_zip_bytes = build_zip_bytes(&[("cover_disguised.jpg", &inner_zip)]);
+        let archive_path = source.write("bundle.zip", &outer_zip_bytes);
+
+        let p = selected_plan(vec![archive_path.clone()], MigrationMode::Flatten, &game);
+        assert_eq!(p.preview.extracted_archive_count, 1);
+        assert_eq!(p.preview.nested_archive_count, 1);
+        assert_eq!(p.preview.extracted_var_count, 2);
+        assert_eq!(p.preview.groups.len(), 1);
+        assert_eq!(p.preview.groups[0].package_id, "ArchAuthor.SceneX.3");
+        // 仅游戏目录里的旧版 v1 进回收站；压缩包解出的 v2 跳过不污染回收站
+        assert_eq!(p.preview.groups[0].retired.len(), 1);
+        assert_eq!(
+            files::path_key(&p.preview.groups[0].retired[0].path),
+            files::path_key(&old_installed.to_string_lossy())
+        );
+
+        let staging_path = p._staging_dir.as_ref().unwrap().0.clone();
+        assert!(staging_path.exists());
+
+        let db = Database::new(&cache.0.join("test.db")).unwrap();
+        validate_plan(&p).unwrap();
+        execute_group(&db, &p, &p.preview.groups[0], 0).unwrap();
+
+        // 原压缩包完整保留，新版已移入 AddonPackages，旧版移入回收站
+        assert_eq!(fs::read(&archive_path).unwrap(), outer_zip_bytes);
+        assert!(Path::new(&p.preview.groups[0].destination).exists());
+        assert!(!old_installed.exists());
+
+        // 计划释放（执行结束或取消）时临时目录彻底删除
+        drop(p);
+        assert!(!staging_path.exists());
+    }
+
+    #[test]
+    fn archive_with_repairable_var_supports_metadata_repair_pipeline() {
+        let source = TestDir::new();
+        let game = TestDir::new();
+        let cache = TestDir::new();
+
+        // 伪装为 .png 的外层压缩包，内含一个 meta.json 有尾逗号语法错误的 .var
+        let broken_var = build_var_bytes(
+            r#"{"contentList":["Saves/scene/demo.json",],"dependencies":{"D.Lib.1":{},},}"#,
+            "Saves/scene/demo.json",
+        );
+        let archive_bytes = build_zip_bytes(&[("FixAuthor.Pack.2.var", &broken_var)]);
+        let disguised_path = source.write("download_pack.png", &archive_bytes);
+
+        let mut cfg = config(&source);
+        cfg.repair_metadata = true;
+        let p = build_plan(
+            &cfg,
+            &game.0.join("AddonPackages"),
+            game.0.join("VAMBoxLibrary/.trash"),
+            HashSet::new(),
+        )
+        .unwrap();
+        assert_eq!(p.preview.extracted_archive_count, 1);
+        assert_eq!(p.preview.groups.len(), 1);
+        assert!(p.preview.groups[0].repair.is_some());
+        let staging_path = p._staging_dir.as_ref().unwrap().0.clone();
+
+        let db = Database::new(&cache.0.join("test.db")).unwrap();
+        validate_plan(&p).unwrap();
+        execute_group(&db, &p, &p.preview.groups[0], 0).unwrap();
+
+        let parsed = var_parser::parse_var_file(Path::new(&p.preview.groups[0].destination)).unwrap();
+        assert!(parsed.meta.unwrap().dependencies.contains_key("D.Lib.1"));
+        assert_eq!(fs::read(&disguised_path).unwrap(), archive_bytes);
+        drop(p);
+        assert!(!staging_path.exists());
+    }
+
+    #[test]
+    fn malicious_archive_zip_slip_fails_cleanly_without_leaving_temp_files() {
+        let source = TestDir::new();
+        let game = TestDir::new();
+        let bad_zip = build_zip_bytes(&[("../escape.var", b"evil")]);
+        let bad_path = source.write("malicious.zip", &bad_zip);
+        let err = build_plan(
+            &IngestionConfig {
+                source_dir: String::new(),
+                source_files: Some(vec![bad_path.to_string_lossy().into_owned()]),
+                mode: MigrationMode::Flatten,
+                custom_folder: String::new(),
+                locale: Some("zh-CN".into()),
+                repair_metadata: false,
+            },
+            &game.0.join("AddonPackages"),
+            game.0.join("VAMBoxLibrary/.trash"),
+            HashSet::new(),
+        )
+        .err()
+        .expect("zip slip archive must fail");
+        assert!(err.contains("非法路径"));
     }
 }

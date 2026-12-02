@@ -103,6 +103,23 @@ onUnmounted(() => { alive = false; queue.length = 0 })
     @close="close"
   >
     <div class="ingestion-preview-body">
+      <div v-if="(preview.extracted_archive_count || 0) > 0" class="ingestion-archive-note" role="status">
+        <Icon name="info" :size="16" />
+        <span>
+          {{
+            (preview.nested_archive_count || 0) > 0
+              ? t('ingestion.archiveExtractedNestedSummary', {
+                  archives: preview.extracted_archive_count,
+                  nested: preview.nested_archive_count,
+                  vars: preview.extracted_var_count || 0,
+                })
+              : t('ingestion.archiveExtractedSummary', {
+                  archives: preview.extracted_archive_count,
+                  vars: preview.extracted_var_count || 0,
+                })
+          }}
+        </span>
+      </div>
       <section v-if="repairIssues.length || repairs.length" class="ingestion-repairs" :aria-label="t('ingestionRepair.title')">
         <h3 class="ingestion-section-title">{{ t('ingestionRepair.title') }}</h3>
         <p class="ingestion-muted">{{ t(repairs.length ? 'ingestionRepair.readyHelp' : 'ingestionRepair.help') }}</p>
@@ -228,6 +245,7 @@ onUnmounted(() => { alive = false; queue.length = 0 })
 :global(.ingestion-preview-modal .ui-modal-footer) { flex-shrink: 0; }
 :global(.ingestion-preview-modal .ui-modal-body) { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
 .ingestion-preview-body { display: flex; flex-direction: column; gap: var(--space-stack); }
+.ingestion-archive-note { display: flex; align-items: center; gap: var(--space-item); padding: var(--space-stack) var(--space-4); border-radius: var(--radius-control); background: var(--color-info-bg); color: var(--color-info); font-size: var(--text-sm); line-height: var(--leading-relaxed); }
 .ingestion-section-title { font-size: var(--text-md); font-weight: var(--font-semibold); }
 .ingestion-section-count { margin-left: var(--space-item); color: var(--text-tertiary); font-weight: var(--font-normal); }
 .ingestion-section-body { display: flex; flex-direction: column; gap: var(--space-item); padding-top: var(--space-item); }

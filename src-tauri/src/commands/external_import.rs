@@ -8,24 +8,36 @@ use tauri::{Emitter, Manager};
 #[derive(Default)]
 pub struct ExternalImportState(Mutex<VecDeque<Vec<String>>>);
 
+fn is_external_import_candidate(path: &Path) -> bool {
+    if path
+        .extension()
+        .is_some_and(|ext| {
+            ext.eq_ignore_ascii_case("var")
+                || ext.eq_ignore_ascii_case("zip")
+                || ext.eq_ignore_ascii_case("7z")
+                || ext.eq_ignore_ascii_case("rar")
+        })
+    {
+        return true;
+    }
+    super::unpack::is_supported_ingestion_archive(path)
+}
+
 fn var_arguments(args: impl IntoIterator<Item = OsString>, cwd: &Path) -> Vec<String> {
     let mut seen = HashSet::new();
     args.into_iter()
         .skip(1) // The executable itself is the first argument in both launch paths.
         .filter_map(|arg| {
             let path = Path::new(&arg);
-            if !path
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("var"))
-            {
-                return None;
-            }
-            let path = if path.is_absolute() {
+            let resolved = if path.is_absolute() {
                 path.to_path_buf()
             } else {
                 cwd.join(path)
             };
-            let path = path.to_string_lossy().into_owned();
+            if !is_external_import_candidate(&resolved) {
+                return None;
+            }
+            let path = resolved.to_string_lossy().into_owned();
             seen.insert(path_key(&path)).then_some(path)
         })
         .collect()
@@ -91,6 +103,9 @@ mod tests {
             "app.exe".into(),
             absolute.clone().into_os_string(),
             "A.Asset.2.var".into(),
+            "Bundle.Pack.zip".into(),
+            "Pack.7z".into(),
+            "Pack.rar".into(),
             absolute.clone().into_os_string(),
             "notes.txt".into(),
             "--debug".into(),
@@ -100,6 +115,9 @@ mod tests {
             vec![
                 absolute.to_string_lossy().into_owned(),
                 cwd.join("A.Asset.2.var").to_string_lossy().into_owned(),
+                cwd.join("Bundle.Pack.zip").to_string_lossy().into_owned(),
+                cwd.join("Pack.7z").to_string_lossy().into_owned(),
+                cwd.join("Pack.rar").to_string_lossy().into_owned(),
             ]
         );
     }
