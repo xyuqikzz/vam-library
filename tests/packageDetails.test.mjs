@@ -507,3 +507,68 @@ test('scene details allow saving and clearing an in-app display name including m
   assert.deepEqual(emitted.at(-1), [source, null])
   assert.equal(input.value, 'MyScene')
 })
+
+test('package details allow adding, quick-picking and removing package tags', async t => {
+  invalidateResourceCache()
+  globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window)
+  const pkg = ref({
+    id: 'TagAuthor.Demo.1',
+    name: 'Demo',
+    creator: 'TagAuthor',
+    version: 1,
+    file_path: 'C:/VaM/AddonPackages/TagAuthor.Demo.1.var',
+    resource_types: ['clothing'],
+    tags: ['初始'],
+  })
+  const calls = []
+  const emitted = []
+  mockIPC((command, args) => {
+    calls.push({ command, args })
+    if (command === 'get_package_dependency_relations') return { direct: [], sub: [] }
+    if (command === 'list_package_images') return []
+    if (command === 'set_package_tags') return [...new Set(args.tags.map(v => v.trim()).filter(Boolean))].sort()
+    throw new Error(`Unexpected command: ${command}`)
+  })
+  const app = createApp({
+    render: () => h(SharedDetails, {
+      item: pkg.value,
+      image: 'https://fixture/cover.jpg',
+      expanded: true,
+      availableTags: ['初始', '常用', '推荐'],
+      onTagsChange: (id, tags) => {
+        emitted.push([id, tags])
+        pkg.value = { ...pkg.value, tags }
+      },
+    }),
+  })
+  app.mount('#app')
+  t.after(() => { app.unmount(); invalidateResourceCache(); clearMocks(); delete globalThis.getComputedStyle })
+  const settle = async () => { await nextTick(); await setImmediate(); await nextTick() }
+  await settle()
+
+  const tagInput = document.querySelector('.package-tags-input input')
+  assert.ok(tagInput, 'package tag editor input must render in overview')
+  tagInput.value = '自建A，自建B'
+  tagInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+  document.querySelector('.package-tags-form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }))
+  await settle()
+
+  const saveCalls = calls.filter(c => c.command === 'set_package_tags')
+  assert.equal(saveCalls.length, 1)
+  assert.deepEqual(saveCalls[0].args, { packageId: 'TagAuthor.Demo.1', tags: ['初始', '自建A', '自建B'] })
+  assert.deepEqual(emitted.at(-1), ['TagAuthor.Demo.1', ['初始', '自建A', '自建B']])
+
+  // 点击已有标签快捷建议
+  const suggestion = [...document.querySelectorAll('.package-tags-suggestions .ui-chip')].find(el => el.textContent.includes('常用'))
+  assert.ok(suggestion, 'suggested tag chip should render')
+  suggestion.click()
+  await settle()
+  assert.deepEqual(emitted.at(-1)[1], ['初始', '常用', '自建A', '自建B'])
+
+  // 移除单个标签
+  const removeBtn = [...document.querySelectorAll('.package-tag-remove')][0]
+  removeBtn.click()
+  await settle()
+  assert.equal(calls.filter(c => c.command === 'set_package_tags').length, 3)
+  assert.equal(emitted.at(-1)[1].includes('初始'), false)
+})

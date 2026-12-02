@@ -361,9 +361,18 @@ export const useLocalLibraryStore = defineStore('localLibrary', () => {
   }
 
   function updatePackageTags(packageId: string, tags: string[]) {
-    packages.value = packages.value.map(pkg => (
-      pkg.id === packageId ? { ...pkg, tags } : pkg
+    const targetLower = packageId.toLowerCase()
+    const nextPackages = packages.value.map(pkg => (
+      pkg.id.toLowerCase() === targetLower ? { ...pkg, tags } : pkg
     ))
+    packages.value = nextPackages
+    const tagSet = new Set<string>()
+    for (const pkg of nextPackages) {
+      for (const tag of pkg.tags || []) {
+        if (tag) tagSet.add(tag)
+      }
+    }
+    allTags.value = [...tagSet].sort((a, b) => a.localeCompare(b))
   }
 
   function isPackageInstalled(creator: string, name: string, version = 1): boolean {

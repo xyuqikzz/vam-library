@@ -107,6 +107,7 @@ pub fn run() {
             commands::packages::list_package_folders,
             commands::packages::list_all_tags,
             commands::packages::set_package_tags,
+            commands::packages::batch_update_package_tags,
             commands::packages::get_scene_preview,
             commands::packages::get_package_thumbnail,
             commands::packages::get_package_thumbnails,

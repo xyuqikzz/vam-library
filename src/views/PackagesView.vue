@@ -24,12 +24,14 @@ const router = useRouter()
 const appStore = useAppStore()
 const localLibraryStore = useLocalLibraryStore()
 const { vamRootPath, isScanning, searchQuery } = storeToRefs(appStore)
-const { packages, packageFolders: folderPaths } = storeToRefs(localLibraryStore)
+const { packages, packageFolders: folderPaths, allTags } = storeToRefs(localLibraryStore)
 
 const viewMode = ref<'large-card' | 'small-card' | 'list'>('large-card')
 const sortBy = ref('imported')
 const selectedType = ref('all')
 const selectedFolder = ref('')
+const selectedTag = ref('')
+const tagMenuOpen = ref(false)
 const sortMenuOpen = ref(false)
 const packageNameQuery = ref('')
 const isFolderPanelOpen = ref(false)
@@ -67,6 +69,26 @@ const typeFilters = computed(() => [
 ])
 
 
+const availableTags = computed(() => {
+  const tagSet = new Set<string>(allTags.value || [])
+  for (const pkg of packages.value) {
+    for (const tag of pkg.tags || []) {
+      if (tag) tagSet.add(tag)
+    }
+  }
+  return [...tagSet].sort((a, b) => a.localeCompare(b))
+})
+
+const tagCounts = computed(() => {
+  const counts = new Map<string, number>()
+  for (const pkg of packages.value) {
+    for (const tag of pkg.tags || []) {
+      counts.set(tag, (counts.get(tag) || 0) + 1)
+    }
+  }
+  return counts
+})
+
 const filteredPackages = computed(() => {
   let list = packages.value
   if (selectedFolder.value) {
@@ -75,13 +97,18 @@ const filteredPackages = computed(() => {
   if (selectedType.value !== 'all') {
     list = list.filter(p => p.resource_types.includes(selectedType.value))
   }
+  if (selectedTag.value) {
+    list = list.filter(p => (p.tags || []).includes(selectedTag.value))
+
+  }
   const nameQuery = packageNameQuery.value.toLowerCase().trim()
   if (nameQuery) {
     list = list.filter(p =>
       p.name.toLowerCase().includes(nameQuery) ||
       p.id.toLowerCase().includes(nameQuery) ||
       `${p.id.toLowerCase()}.var`.includes(nameQuery) ||
-      p.creator.toLowerCase().includes(nameQuery)
+      p.creator.toLowerCase().includes(nameQuery) ||
+      (p.tags || []).some(tag => tag.toLowerCase().includes(nameQuery))
     )
   }
   const query = searchQuery.value.toLowerCase().trim()
@@ -90,7 +117,8 @@ const filteredPackages = computed(() => {
       p.creator.toLowerCase().includes(query) ||
       p.name.toLowerCase().includes(query) ||
       p.id.toLowerCase().includes(query) ||
-      `${p.id.toLowerCase()}.var`.includes(query)
+      `${p.id.toLowerCase()}.var`.includes(query) ||
+      (p.tags || []).some(tag => tag.toLowerCase().includes(query))
     )
   }
   return list
@@ -285,6 +313,7 @@ function comparePackageName(a: PackageDisplayItem, b: PackageDisplayItem): numbe
 
 const searchInput = ref<InstanceType<typeof SearchInput> | null>(null)
 const folderAnchor = ref<HTMLElement | null>(null)
+const tagAnchor = ref<HTMLElement | null>(null)
 const sortAnchor = ref<HTMLElement | null>(null)
 const issuesOnly = ref(false)
 const favoritesOnly = ref(false)
@@ -296,14 +325,29 @@ const displayPackages = computed(() => sortedPackages.value.filter(item =>
   (!issuesOnly.value || problemIds.value.has(item.id)) && (!favoritesOnly.value || favorites.countFor(item.id) > 0)))
 const emptyTitle = computed(() => t(favoritesOnly.value && !favoritePackageCount.value ? 'ui.noFavoritePackages' : packages.value.length ? 'ui.noMatchingPackages' : 'packages.noPackages'))
 const emptyDescription = computed(() => t(favoritesOnly.value && !favoritePackageCount.value ? 'ui.noFavoritePackagesHelp' : packages.value.length ? 'ui.noMatchingPackagesHelp' : 'packages.noPackagesDesc'))
-function clearFilters() { favoritesOnly.value = false; issuesOnly.value = false; selectedType.value = 'all'; selectedFolder.value = ''; packageNameQuery.value = ''; appStore.searchQuery = '' }
+function clearFilters() { favoritesOnly.value = false; issuesOnly.value = false; selectedType.value = 'all'; selectedFolder.value = ''; selectedTag.value = ''; packageNameQuery.value = ''; appStore.searchQuery = '' }
 const latestScanTime = computed(() => packages.value.reduce((latest, item) => Math.max(latest, Date.parse(item.scan_time) || 0), 0))
 const packageSubtitle = computed(() => [t('ui.total', { count: packages.value.length }), formatSize(packages.value.reduce((sum, item) => sum + item.size_bytes, 0)), latestScanTime.value ? t('ui.synced', { minutes: Math.max(0, Math.floor((Date.now() - latestScanTime.value) / 60000)) }) : t('ui.notSynced')])
 const viewOptions = computed(() => [{ value: 'large-card', label: t('packages.cardView'), icon: 'grid' as const }, { value: 'list', label: t('packages.listView'), icon: 'list' as const }])
 const sortItems = computed<MenuItem[]>(() => [['name', 'packages.sortByName'], ['size', 'packages.sortBySize'], ['creator', 'packages.sortByCreator'], ['created', 'packages.sortByCreatedTime'], ['imported', 'packages.sortByImportTime']].map(([value, label]) => ({ value, label: t(label), checked: sortBy.value === value })))
+const tagItems = computed<MenuItem[]>(() => [
+  { value: '', label: `${t('packages.tagFilterAll')} (${packages.value.length})`, checked: selectedTag.value === '' },
+  ...availableTags.value.map(tag => ({
+    value: tag,
+    label: `${tag} (${tagCounts.value.get(tag) || 0})`,
+    checked: selectedTag.value === tag,
+  })),
+])
 function typeCount(type: string) { return type === 'all' ? packages.value.length : packages.value.filter(pkg => pkg.resource_types.includes(type)).length }
 function openFolders(event: MouseEvent) { folderAnchor.value = event.currentTarget as HTMLElement; isFolderPanelOpen.value = !isFolderPanelOpen.value }
+function openTags(event: MouseEvent) { tagAnchor.value = event.currentTarget as HTMLElement; tagMenuOpen.value = !tagMenuOpen.value }
 function openSort(event: MouseEvent) { sortAnchor.value = event.currentTarget as HTMLElement; sortMenuOpen.value = !sortMenuOpen.value }
+function handleTagsChanged(packageId: string, tags: string[]) {
+  localLibraryStore.updatePackageTags(packageId, tags)
+  if (selectedTag.value && !availableTags.value.includes(selectedTag.value)) {
+    selectedTag.value = ''
+  }
+}
 function setView(value: string) { if (value === 'large-card' || value === 'small-card' || value === 'list') viewMode.value = value }
 function focusSearch(event: KeyboardEvent) { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); searchInput.value?.focus() } }
 onMounted(() => window.addEventListener('keydown', focusSearch))
@@ -368,6 +412,19 @@ onUnmounted(() => window.removeEventListener('keydown', focusSearch))
             {{ t('ui.directory') }}: {{ selectedFolder || t('ui.all') }}
             <Icon name="chevron-down" :size="14" />
           </UiButton>
+          <UiButton
+            size="sm"
+            :variant="selectedTag ? 'secondary' : 'ghost'"
+            icon="tag"
+            class="tag-filter-trigger"
+            :aria-label="t('packages.tagFilterLabel')"
+            :aria-expanded="tagMenuOpen"
+            aria-haspopup="menu"
+            @click="openTags"
+          >
+            {{ t('packages.tags') }}: {{ selectedTag || t('packages.tagFilterAll') }}
+            <Icon name="chevron-down" :size="14" />
+          </UiButton>
           <UiChip :selected="issuesOnly" :count="problemIds.size" @click="issuesOnly = !issuesOnly">
             {{ t('ui.issues') }}
           </UiChip>
@@ -382,6 +439,7 @@ onUnmounted(() => window.removeEventListener('keydown', focusSearch))
         :packages="displayPackages"
         :view-mode="viewMode"
         :missing-counts="missingCounts"
+        :available-tags="availableTags"
         :result-count-label="t('packages.packagesCount', { count: displayPackages.length })"
         :empty-title="emptyTitle"
         :empty-description="emptyDescription"
@@ -389,6 +447,7 @@ onUnmounted(() => window.removeEventListener('keydown', focusSearch))
         show-quick-delete
         @update:view-mode="viewMode = $event"
         @package-deleted="handlePackageDeleted"
+        @tags-change="handleTagsChanged"
       >
         <template #empty-action>
           <UiButton v-if="packages.length" variant="secondary" @click="clearFilters">{{ t('ui.clearFilters') }}</UiButton>
@@ -404,6 +463,13 @@ onUnmounted(() => window.removeEventListener('keydown', focusSearch))
       :items="sortItems"
       :label="t('ui.sort')"
       @select="sortBy = $event.value"
+    />
+    <UiMenu
+      v-model:open="tagMenuOpen"
+      :anchor="tagAnchor"
+      :items="tagItems"
+      :label="t('packages.tagFilterLabel')"
+      @select="selectedTag = $event.value"
     />
     <UiMenu
       v-model:open="isFolderPanelOpen"

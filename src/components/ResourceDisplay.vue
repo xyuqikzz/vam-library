@@ -47,17 +47,21 @@ const props = withDefaults(
     organizing?: boolean
     /** Short status tags per package id, e.g. problems found by the cleanup check. */
     statusTags?: Record<string, StatusTag[]>
+    /** 全局已有标签列表，用于详情页推荐与清理页批量打标。 */
+    availableTags?: string[]
   }>(),
   {
     emptyIcon: 'M12 2L3 7V17L12 22L21 17V7L12 2ZM12 12L21 7M12 12V22M12 12L3 7',
     showQuickDelete: false,
     organizing: false,
+    availableTags: () => [],
   },
 )
 
 const emit = defineEmits<{
   'update:viewMode': [mode: 'large-card' | 'small-card' | 'list']
   'packageDeleted': [result: QuickDeleteResult]
+  'tagsChange': [packageId: string, tags: string[]]
 }>()
 
 const { t } = useI18n()
@@ -323,6 +327,7 @@ defineExpose({ selectPackage, openDetails })
           v-if="organizing"
           :packages="packages"
           :page-ids="paginatedPackages.map(p => p.id)"
+          :available-tags="availableTags"
         />
         <div v-if="packages.length" class="pagination-bar">
           <span class="pagination-info">{{ paginationInfo }}</span>
@@ -380,8 +385,8 @@ defineExpose({ selectPackage, openDetails })
     </div>
     <PackageDetails v-if="selectedPackage" ref="packageDetails" :key="selectedPackage.id"
       :item="selectedPackage" :image="thumbnails[selectedPackage.id]" v-model:expanded="detailsExpanded"
-      :show-quick-delete="showQuickDelete" @busy-change="extractingCharacter = $event" @close="closeDetails"
-      @package-deleted="emit('packageDeleted', $event)" />
+      :show-quick-delete="showQuickDelete" :available-tags="availableTags" @busy-change="extractingCharacter = $event" @close="closeDetails"
+      @package-deleted="emit('packageDeleted', $event)" @tags-change="(id, tags) => emit('tagsChange', id, tags)" />
     <UiMenu
       v-model:open="cardMenuOpen"
       :anchor="cardMenuAnchor"

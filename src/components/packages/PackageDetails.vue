@@ -24,6 +24,7 @@ import UiSegmented from '@/components/ui/UiSegmented.vue'
 import UiModal from '@/components/ui/UiModal.vue'
 import UiCheckbox from '@/components/ui/UiCheckbox.vue'
 import UiInput from '@/components/ui/UiInput.vue'
+import Icon from '@/components/ui/Icon.vue'
 
 interface DependencyNode {
   id: string
@@ -106,7 +107,8 @@ const props = withDefaults(defineProps<{
   loadError?: string
   loading?: boolean
   vamRoot?: string | null
-}>(), { expanded: false, showQuickDelete: false })
+  availableTags?: string[]
+}>(), { expanded: false, showQuickDelete: false, availableTags: () => [] })
 const emit = defineEmits<{
   close: []
   busyChange: [busy: boolean]
@@ -114,6 +116,7 @@ const emit = defineEmits<{
   packageDeleted: [result: QuickDeleteResult]
   favoriteChange: [source: GameContentRef, favorite: boolean]
   sceneNameChange: [source: GameContentRef, alias: string | null]
+  tagsChange: [packageId: string, tags: string[]]
 }>()
 const { t } = useI18n()
 const router = useRouter()
@@ -130,11 +133,65 @@ let navigationRequest = 0
 const selectedPackage = computed(() => dependencyLocation.value?.item || props.item)
 const currentScene = computed(() => dependencyLocation.value ? undefined : props.scene)
 const displayTitle = computed(() => currentScene.value?.alias || selectedPackage.value.name)
-const displayPackage = computed<ResourceDetailItem>(() => (
-  currentScene.value?.alias
-    ? { ...selectedPackage.value, name: currentScene.value.alias }
-    : selectedPackage.value
-))
+const packageTags = ref<string[]>([])
+const tagInput = ref('')
+const savingTags = ref(false)
+watch(
+  () => [selectedPackage.value.id, selectedPackage.value.tags] as const,
+  () => {
+    packageTags.value = [...(selectedPackage.value.tags || [])]
+    tagInput.value = ''
+  },
+  { immediate: true },
+)
+const suggestedTags = computed(() => {
+  const existing = new Set(packageTags.value)
+  return props.availableTags.filter(tag => tag && !existing.has(tag)).slice(0, 12)
+})
+const displayPackage = computed<ResourceDetailItem>(() => ({
+  ...selectedPackage.value,
+  name: currentScene.value?.alias || selectedPackage.value.name,
+  tags: packageTags.value,
+}))
+function splitTagInput(raw: string): string[] {
+  return raw
+    .split(/[,，\n]+/)
+    .map(item => item.trim())
+    .filter(Boolean)
+}
+async function persistPackageTags(nextTags: string[]) {
+  const targetId = packageId.value
+  if (!targetId || unavailable.value || busy.value) return
+  const requestEpoch = epoch
+  savingTags.value = true
+  try {
+    const saved = await invoke<string[]>('set_package_tags', {
+      packageId: targetId,
+      tags: nextTags,
+    })
+    if (!alive || requestEpoch !== epoch) return
+    packageTags.value = saved || []
+    tagInput.value = ''
+    emit('tagsChange', targetId, packageTags.value)
+    notify.success(t('packages.tagsUpdated'))
+  } catch (err) {
+    if (alive && requestEpoch === epoch) notify.error(t('packages.tagsSaveFailed', { error: String(err) }))
+  } finally {
+    if (alive && requestEpoch === epoch) savingTags.value = false
+  }
+}
+async function addTagsFromInput() {
+  const additions = splitTagInput(tagInput.value)
+  if (!additions.length) return
+  await persistPackageTags([...packageTags.value, ...additions])
+}
+async function addSuggestedTag(tag: string) {
+  if (!tag || packageTags.value.includes(tag)) return
+  await persistPackageTags([...packageTags.value, tag])
+}
+async function removePackageTag(tag: string) {
+  await persistPackageTags(packageTags.value.filter(item => item !== tag))
+}
 const sceneNameDraft = ref('')
 const savingSceneName = ref(false)
 watch(
@@ -749,7 +806,7 @@ watch([visibleDependencyRows, cacheIdentity], () => {
   }, () => alive && requestEpoch === epoch)
 }, { flush: 'post' })
 const sceneActions = ref<InstanceType<typeof PackageSceneExtractor> | null>(null)
-const busy = computed(() => extractingCharacter.value || deleteLoading.value || dependencyCompletionLoading.value || savingSceneName.value)
+const busy = computed(() => extractingCharacter.value || deleteLoading.value || dependencyCompletionLoading.value || savingSceneName.value || savingTags.value)
 watch(busy, value => emit('busyChange', value), { flush: 'sync' })
 function openDetails() { if (busy.value) return; if (!imagesExpanded.value) toggleImageExpanded(); detailsExpanded.value = true; detailTab.value = 'overview' }
 function setDetailTab(value: string) {
@@ -943,6 +1000,58 @@ defineExpose({
               <dd>{{ selectedPackage.file_path }}</dd>
             </div>
           </dl>
+          <section v-if="packageId" class="package-tags-editor" :aria-label="t('packages.tags')">
+            <div class="package-tags-header">
+              <span class="package-tags-title">{{ t('packages.tags') }}</span>
+            </div>
+            <div v-if="packageTags.length" class="package-tags-list">
+              <span v-for="tag in packageTags" :key="tag" class="package-tag-pill">
+                <span class="package-tag-text">{{ tag }}</span>
+                <button
+                  type="button"
+                  class="package-tag-remove"
+                  :disabled="busy"
+                  :aria-label="t('packages.removeTag', { tag })"
+                  @click="removePackageTag(tag)"
+                >
+                  <Icon name="close" :size="12" />
+                </button>
+              </span>
+            </div>
+            <p v-else class="package-tags-empty">{{ t('packages.tagEmptyHelp') }}</p>
+            <form class="package-tags-form" @submit.prevent="addTagsFromInput">
+              <UiInput
+                v-model="tagInput"
+                class="package-tags-input"
+                size="md"
+                maxlength="240"
+                :placeholder="t('packages.tagInputPlaceholder')"
+                :aria-label="t('packages.tags')"
+                :disabled="busy"
+              />
+              <UiButton
+                type="submit"
+                variant="secondary"
+                :loading="savingTags"
+                :disabled="busy || !tagInput.trim()"
+              >
+                {{ t('packages.addTagAction') }}
+              </UiButton>
+            </form>
+            <div v-if="suggestedTags.length" class="package-tags-suggestions">
+              <span class="package-tags-suggestions-label">{{ t('packages.suggestedTags') }}</span>
+              <div class="chip-row">
+                <UiChip
+                  v-for="tag in suggestedTags"
+                  :key="tag"
+                  :disabled="busy"
+                  @click="addSuggestedTag(tag)"
+                >
+                  + {{ tag }}
+                </UiChip>
+              </div>
+            </div>
+          </section>
           <!-- 只有一种类型时，顶部的类型标签已经说明了，不再重复 -->
           <div v-if="selectedPackage.resource_types.length > 1" class="content-types">
             <UiChip
@@ -1130,6 +1239,81 @@ defineExpose({
 }
 .metadata-path {
   grid-column: span 2;
+}
+.package-tags-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-stack);
+  margin-top: var(--space-4);
+  padding: var(--space-3);
+  border-radius: var(--radius-icon);
+  background: var(--bg-input);
+}
+.package-tags-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.package-tags-title {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--font-semibold);
+}
+.package-tags-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-item);
+}
+.package-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 26px;
+  padding: 0 var(--space-1) 0 var(--space-3);
+  border-radius: var(--radius-full);
+  background: var(--bg-control);
+  color: var(--text-primary);
+  font-size: var(--text-xs);
+  font-weight: var(--font-semibold);
+}
+.package-tag-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  color: var(--text-tertiary);
+}
+.package-tag-remove:hover:not(:disabled) {
+  background: var(--bg-ghost-hover);
+  color: var(--text-primary);
+}
+.package-tags-empty {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+}
+.package-tags-form {
+  display: flex;
+  align-items: center;
+  gap: var(--space-item);
+}
+.package-tags-input {
+  flex: 1;
+}
+.package-tags-input :deep(.ui-input-shell) {
+  background: var(--bg-elevated);
+}
+.package-tags-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-item);
+}
+.package-tags-suggestions-label {
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
 }
 .content-types {
   display: flex;

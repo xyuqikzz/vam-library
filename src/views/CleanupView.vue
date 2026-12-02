@@ -30,11 +30,13 @@
           :packages="filteredPackages"
           :view-mode="viewMode"
           :organizing="true"
+          :available-tags="availableTags"
           :result-count-label="t('packages.packagesCount', { count: filteredPackages.length })"
           :empty-title="t(library.loading || (standaloneMode && cleanup.healthLoading && !cleanup.health) ? 'common.loading' : 'cleanup.noResources')"
           :empty-description="emptyDescription"
           :status-tags="statusTags"
           @update:view-mode="viewMode = $event"
+          @tags-change="handleTagsChanged"
         >
           <template #actions>
             <SearchInput
@@ -48,6 +50,12 @@
                 {{ t(type === 'other' ? 'packages.filterOther' : `resourceType.${type}`) }}
               </option>
             </select>
+            <select v-model="selectedTag" class="cleanup-tag-select" :aria-label="t('cleanup.tagFilter')">
+              <option value="">{{ t('cleanup.allTags') }}</option>
+              <option v-for="tag in availableTags" :key="tag" :value="tag">
+                {{ tag }}
+              </option>
+            </select>
             <select v-model="markFilter" :aria-label="t('cleanup.stateFilter')">
               <option value="all">{{ t('cleanup.all') }}</option>
               <option value="pending">{{ t('cleanup.pending') }}</option>
@@ -59,6 +67,15 @@
               <option value="imported">{{ t('cleanup.newestFirst') }}</option>
               <option value="name">{{ t('packages.sortByName') }}</option>
             </select>
+            <UiButton
+              v-if="selectedTag && unprotectedTaggedIds.length"
+              variant="secondary"
+              :disabled="app.isScanning || library.loading || cleanup.loading || protectingTag"
+              :loading="protectingTag"
+              @click="protectSelectedTag"
+            >
+              {{ t('cleanup.protectTag', { tag: selectedTag, count: unprotectedTaggedIds.length }) }}
+            </UiButton>
             <UiButton
               :disabled="app.isScanning || library.loading || !app.vamRootPath"
               @click="scan"
@@ -204,8 +221,45 @@ function toggleExcludedType(type: string) {
   excludedTypes.value = next
 }
 const markFilter = ref('all')
+const selectedTag = ref('')
+const protectingTag = ref(false)
 const sortBy = ref('size')
 const issueFilter = ref<IssueFilter | null>(null)
+const availableTags = computed(() => {
+  const tagSet = new Set<string>(library.allTags ?? [])
+  for (const pkg of library.packages) {
+    for (const tag of pkg.tags || []) {
+      if (tag) tagSet.add(tag)
+    }
+  }
+  return [...tagSet].sort((a, b) => a.localeCompare(b))
+})
+const unprotectedTaggedIds = computed(() => {
+  if (!selectedTag.value) return []
+  return library.packages
+    .filter(pkg => (pkg.tags || []).includes(selectedTag.value) && !cleanup.protectedIds.has(pkg.id.toLowerCase()))
+    .map(pkg => pkg.id)
+})
+async function protectSelectedTag() {
+  const tag = selectedTag.value
+  const ids = unprotectedTaggedIds.value
+  if (!tag || !ids.length || protectingTag.value) return
+  protectingTag.value = true
+  try {
+    await cleanup.update('protect', ids)
+    notify.success(t('cleanup.protectTagSuccess', { tag, count: ids.length }))
+  } catch (e) {
+    notify.error(String(e))
+  } finally {
+    protectingTag.value = false
+  }
+}
+function handleTagsChanged(packageId: string, tags: string[]) {
+  library.updatePackageTags?.(packageId, tags)
+  if (selectedTag.value && !availableTags.value.includes(selectedTag.value)) {
+    selectedTag.value = ''
+  }
+}
 const resourceTypes = [
   'scene',
   'appearance',
@@ -226,6 +280,7 @@ const tabs = computed(() => [
 const hasFilters = computed(
   () =>
     Boolean(query.value.trim()) ||
+    Boolean(selectedTag.value) ||
     (standaloneMode.value
       ? excludedTypes.value.size !== 1 || !excludedTypes.value.has('scene')
       : selectedType.value !== 'all') ||
@@ -314,6 +369,7 @@ const filteredPackages = computed(() => {
       if (pkg.resource_types.some(type => excludedTypes.value.has(type))) return false
     } else if (selectedType.value !== 'all' && !pkg.resource_types.includes(selectedType.value))
       return false
+    if (selectedTag.value && !(pkg.tags || []).includes(selectedTag.value)) return false
     const id = pkg.id.toLowerCase()
     const mark = cleanup.markMap.get(id)
     if (markFilter.value === 'pending' && !mark?.pending) return false
@@ -340,6 +396,7 @@ const filteredPackages = computed(() => {
 function resetFilters() {
   query.value = ''
   selectedType.value = 'all'
+  selectedTag.value = ''
   excludedTypes.value = new Set(['scene'])
   markFilter.value = 'all'
   issueFilter.value = null

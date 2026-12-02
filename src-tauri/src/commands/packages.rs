@@ -370,6 +370,138 @@ pub async fn get_package_summary(
     .map_err(|e| e.to_string())
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchTagUpdateResult {
+    pub updated_package_ids: Vec<String>,
+    pub skipped_package_ids: Vec<String>,
+    pub all_tags: Vec<String>,
+}
+
+/// 规范化标签列表：去除首尾空白、过滤空值、限制单标签长度并按字典序去重。
+fn normalize_tag_list(tags: Vec<String>) -> Vec<String> {
+    let mut normalized = tags
+        .into_iter()
+        .map(|tag| tag.trim().chars().take(64).collect::<String>())
+        .filter(|tag| !tag.is_empty())
+        .collect::<Vec<_>>();
+    normalized.sort();
+    normalized.dedup();
+    normalized
+}
+
+/// 忽略大小写解析数据库内真实的包 ID，兼容清理页的小写 packageKey。
+fn resolve_package_id_in_conn(
+    conn: &Connection,
+    package_id: &str,
+) -> Result<Option<String>, crate::errors::AppError> {
+    match conn.query_row(
+        "SELECT id FROM packages WHERE LOWER(id) = LOWER(?1) LIMIT 1",
+        [package_id],
+        |row| row.get::<_, String>(0),
+    ) {
+        Ok(id) => Ok(Some(id)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(e) => Err(crate::errors::AppError::Database(e.to_string())),
+    }
+}
+
+/// 在给定数据库连接中设置单个资源包的全部标签。
+fn set_package_tags_in_conn(
+    conn: &Connection,
+    package_id: &str,
+    tags: Vec<String>,
+) -> Result<(String, Vec<String>), crate::errors::AppError> {
+    let resolved_id = resolve_package_id_in_conn(conn, package_id)?.ok_or_else(|| {
+        crate::errors::AppError::NotFound(format!("Package not found: {}", package_id))
+    })?;
+    let normalized_tags = normalize_tag_list(tags);
+
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| crate::errors::AppError::Database(e.to_string()))?;
+    tx.execute(
+        "DELETE FROM package_tags WHERE package_id = ?1",
+        [&resolved_id],
+    )
+    .map_err(|e| crate::errors::AppError::Database(e.to_string()))?;
+
+    for tag in &normalized_tags {
+        tx.execute(
+            "INSERT OR IGNORE INTO package_tags (package_id, tag) VALUES (?1, ?2)",
+            rusqlite::params![&resolved_id, tag],
+        )
+        .map_err(|e| crate::errors::AppError::Database(e.to_string()))?;
+    }
+
+    tx.commit()
+        .map_err(|e| crate::errors::AppError::Database(e.to_string()))?;
+    Ok((resolved_id, normalized_tags))
+}
+
+/// 在给定数据库连接中批量为多个资源包添加/移除标签，并跳过未建立主索引的损坏包。
+fn batch_update_package_tags_in_conn(
+    conn: &Connection,
+    package_ids: Vec<String>,
+    add_tags: Vec<String>,
+    remove_tags: Vec<String>,
+) -> Result<BatchTagUpdateResult, crate::errors::AppError> {
+    let normalized_add = normalize_tag_list(add_tags);
+    let normalized_remove = normalize_tag_list(remove_tags);
+
+    let mut seen_inputs = HashSet::new();
+    let mut updated_package_ids = Vec::new();
+    let mut skipped_package_ids = Vec::new();
+
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| crate::errors::AppError::Database(e.to_string()))?;
+
+    for raw_id in package_ids {
+        let trimmed = raw_id.trim();
+        if trimmed.is_empty() || !seen_inputs.insert(trimmed.to_lowercase()) {
+            continue;
+        }
+        let Some(resolved_id) = resolve_package_id_in_conn(&tx, trimmed)? else {
+            skipped_package_ids.push(trimmed.to_string());
+            continue;
+        };
+        for tag in &normalized_remove {
+            tx.execute(
+                "DELETE FROM package_tags WHERE package_id = ?1 AND tag = ?2",
+                rusqlite::params![&resolved_id, tag],
+            )
+            .map_err(|e| crate::errors::AppError::Database(e.to_string()))?;
+        }
+        for tag in &normalized_add {
+            tx.execute(
+                "INSERT OR IGNORE INTO package_tags (package_id, tag) VALUES (?1, ?2)",
+                rusqlite::params![&resolved_id, tag],
+            )
+            .map_err(|e| crate::errors::AppError::Database(e.to_string()))?;
+        }
+        updated_package_ids.push(resolved_id);
+    }
+
+    tx.commit()
+        .map_err(|e| crate::errors::AppError::Database(e.to_string()))?;
+
+    let mut stmt = conn
+        .prepare("SELECT DISTINCT tag FROM package_tags ORDER BY tag")
+        .map_err(|e| crate::errors::AppError::Database(e.to_string()))?;
+    let all_tags = stmt
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|e| crate::errors::AppError::Database(e.to_string()))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| crate::errors::AppError::Database(e.to_string()))?;
+
+    Ok(BatchTagUpdateResult {
+        updated_package_ids,
+        skipped_package_ids,
+        all_tags,
+    })
+}
+
 #[tauri::command]
 pub async fn list_all_tags(db: State<'_, Database>) -> Result<Vec<String>, String> {
     db.with_conn(|conn| {
@@ -393,48 +525,46 @@ pub async fn set_package_tags(
     package_id: String,
     tags: Vec<String>,
 ) -> Result<Vec<String>, String> {
-    let normalized_tags = db
-        .with_conn(|conn| {
-            let tx = conn
-                .unchecked_transaction()
-                .map_err(|e| crate::errors::AppError::Database(e.to_string()))?;
-            tx.execute(
-                "DELETE FROM package_tags WHERE package_id = ?1",
-                [&package_id],
-            )
-            .map_err(|e| crate::errors::AppError::Database(e.to_string()))?;
-
-            let mut normalized_tags = tags
-                .into_iter()
-                .map(|tag| tag.trim().to_string())
-                .filter(|tag| !tag.is_empty())
-                .collect::<Vec<_>>();
-            normalized_tags.sort();
-            normalized_tags.dedup();
-
-            for tag in &normalized_tags {
-                tx.execute(
-                    "INSERT OR IGNORE INTO package_tags (package_id, tag) VALUES (?1, ?2)",
-                    rusqlite::params![package_id, tag],
-                )
-                .map_err(|e| crate::errors::AppError::Database(e.to_string()))?;
-            }
-
-            tx.commit()
-                .map_err(|e| crate::errors::AppError::Database(e.to_string()))?;
-            Ok(normalized_tags)
-        })
+    let (resolved_id, normalized_tags) = db
+        .with_conn(|conn| set_package_tags_in_conn(conn, &package_id, tags))
         .map_err(|e| e.to_string())?;
 
     crate::commands::library_events::emit_library_index_changed(
         &app_handle,
         "tags_changed",
         &["packages", "tags"],
-        vec![package_id],
+        vec![resolved_id],
         Vec::new(),
     );
+    crate::services::scene_browser_index::schedule_sync(&app_handle);
 
     Ok(normalized_tags)
+}
+
+#[tauri::command]
+pub async fn batch_update_package_tags(
+    app_handle: AppHandle,
+    db: State<'_, Database>,
+    package_ids: Vec<String>,
+    add_tags: Vec<String>,
+    remove_tags: Vec<String>,
+) -> Result<BatchTagUpdateResult, String> {
+    let result = db
+        .with_conn(|conn| batch_update_package_tags_in_conn(conn, package_ids, add_tags, remove_tags))
+        .map_err(|e| e.to_string())?;
+
+    if !result.updated_package_ids.is_empty() {
+        crate::commands::library_events::emit_library_index_changed(
+            &app_handle,
+            "tags_changed",
+            &["packages", "tags"],
+            result.updated_package_ids.clone(),
+            Vec::new(),
+        );
+        crate::services::scene_browser_index::schedule_sync(&app_handle);
+    }
+
+    Ok(result)
 }
 
 #[tauri::command]
@@ -1482,6 +1612,67 @@ mod thumbnail_tests {
         assert!(is_saves_image_path("saves/person/preview.png"));
         assert!(!is_saves_image_path("Custom/Saves/preview.jpg"));
         assert!(!is_saves_image_path("meta.jpg"));
+    }
+
+    #[test]
+    fn single_and_batch_package_tags_normalize_case_and_skip_missing() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        crate::db::schema::create_tables(&conn).unwrap();
+
+        conn.execute(
+            "INSERT INTO packages (id, creator, name, version, file_path, scan_time)
+             VALUES ('Author.SceneA.1', 'Author', 'SceneA', 1, 'C:/VaM/AddonPackages/Author.SceneA.1.var', '2026-01-01T00:00:00Z'),
+                    ('Author.SceneB.1', 'Author', 'SceneB', 1, 'C:/VaM/AddonPackages/Author.SceneB.1.var', '2026-01-01T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+
+        // 单包设置：支持忽略大小写匹配，自动去空白与去重排序
+        let (resolved, tags) = set_package_tags_in_conn(
+            &conn,
+            "author.scenea.1",
+            vec!["  角色 ".into(), "".into(), "收藏".into(), "角色".into()],
+        )
+        .unwrap();
+        assert_eq!(resolved, "Author.SceneA.1");
+        assert_eq!(tags, vec!["收藏".to_string(), "角色".to_string()]);
+
+        // 批量更新：同时添加与移除标签，忽略大小写去重，跳过未索引包
+        let batch = batch_update_package_tags_in_conn(
+            &conn,
+            vec![
+                "author.scenea.1".into(),
+                "Author.SceneA.1".into(),
+                "author.sceneb.1".into(),
+                "Broken.Unindexed.1".into(),
+            ],
+            vec!["常玩".into(), "  精选 ".into()],
+            vec!["收藏".into()],
+        )
+        .unwrap();
+
+        assert_eq!(
+            batch.updated_package_ids,
+            vec!["Author.SceneA.1".to_string(), "Author.SceneB.1".to_string()]
+        );
+        assert_eq!(batch.skipped_package_ids, vec!["Broken.Unindexed.1".to_string()]);
+        assert_eq!(
+            batch.all_tags,
+            vec!["常玩".to_string(), "精选".to_string(), "角色".to_string()]
+        );
+
+        assert_eq!(
+            load_package_tags("Author.SceneA.1", &conn).unwrap(),
+            vec!["常玩".to_string(), "精选".to_string(), "角色".to_string()]
+        );
+        assert_eq!(
+            load_package_tags("Author.SceneB.1", &conn).unwrap(),
+            vec!["常玩".to_string(), "精选".to_string()]
+        );
+
+        // 对不存在的包单包设置应明确返回 NotFound 错误
+        assert!(set_package_tags_in_conn(&conn, "Missing.Pkg.1", vec!["x".into()]).is_err());
     }
 }
 

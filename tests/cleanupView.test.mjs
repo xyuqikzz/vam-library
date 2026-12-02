@@ -76,6 +76,7 @@ async function mount(t, packages = [fixture('Small', 10), fixture('Large', 100),
     if (command === 'get_package_thumbnails') return args.packageIds.map(packageId => ({ packageId, path: null, cached: true }))
     if (command === 'get_package_thumbnail') return null
     if (command === 'update_cleanup_marks') return args.packageIds.map(package_id => ({ package_id, pending: args.action === 'pending', protected: args.action === 'protect' }))
+    if (command === 'batch_update_package_tags') return { updatedPackageIds: args.packageIds, skippedPackageIds: [], allTags: [...new Set([...(args.addTags || [])])] }
     throw new Error(`Unexpected command: ${command}`)
   })
   const pinia = createPinia()
@@ -431,4 +432,43 @@ test('standalone cleanup shows check failures and retries without guessing from 
   cleanup.healthLoading = false
   await nextTick()
   assert.deepEqual(visibleIds(), ['Author.Unknown.1'])
+})
+
+test('cleanup view filters by tag, protects all packages in a tag, and supports batch tag management', async t => {
+  const packages = [
+    { ...fixture('TaggedA', 100), tags: ['常玩', '旧标签'] },
+    { ...fixture('TaggedB', 60), tags: ['常玩'] },
+    { ...fixture('OtherC', 40), tags: [] },
+  ]
+  const { requests, refreshes } = await mount(t, packages)
+  await choose('cleanup.tagFilter', '常玩')
+  assert.deepEqual(visibleIds(), ['Author.TaggedA.1', 'Author.TaggedB.1'])
+
+  // 按标签一键保护
+  const protectBtn = button('cleanup.protectTag{"tag":"常玩","count":2}')
+  assert.ok(protectBtn, 'protect-by-tag button should appear')
+  protectBtn.click()
+  await nextTick(); await setImmediate(); await nextTick()
+  const protectCall = requests.find(r => r.command === 'update_cleanup_marks' && r.args.action === 'protect')
+  assert.deepEqual(protectCall.args.packageIds, ['Author.TaggedA.1', 'Author.TaggedB.1'])
+
+  // 清除筛选后选中 OtherC，通过更多操作批量打标
+  await choose('cleanup.tagFilter', '')
+  assert.equal(visibleIds().length, 3)
+  document.querySelector('input[aria-label="Author.OtherC.1"]').click(); await nextTick()
+  await openMoreMenu()
+  button('cleanup.batchTag').click(); await nextTick(); await nextTick()
+  const modalInput = document.querySelector('#cleanup-batch-tag-input')
+  assert.ok(modalInput, 'batch tag modal input should render')
+  modalInput.value = '精选, 角色'
+  modalInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+  await nextTick()
+  button('cleanup.batchTagSubmit').click()
+  await nextTick(); await setImmediate(); await nextTick()
+  const batchCall = requests.find(r => r.command === 'batch_update_package_tags')
+  assert.ok(batchCall, 'batch_update_package_tags should be invoked')
+  assert.deepEqual(batchCall.args.packageIds, ['author.otherc.1'])
+  assert.deepEqual(batchCall.args.addTags, ['精选', '角色'])
+  assert.deepEqual(batchCall.args.removeTags, [])
+  assert.deepEqual(refreshes, ['refreshing'])
 })
