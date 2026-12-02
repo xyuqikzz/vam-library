@@ -27,16 +27,18 @@ pub struct Protection {
     pub manual: HashSet<String>,
 }
 fn id(file: &DiskFile) -> String {
-    Path::new(&file.path)
-        .file_stem()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned()
+    let path = Path::new(&file.path);
+    super::package_identity::package_stem(path)
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            path.file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        })
 }
 fn is_var(file: &DiskFile) -> bool {
-    Path::new(&file.path)
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("var"))
+    super::package_identity::is_var_package_path(Path::new(&file.path))
 }
 
 pub fn analyze(
@@ -290,15 +292,15 @@ fn merge(snapshot: &mut DedupSnapshot, p: &Protection) -> Result<(), String> {
         }
     }
     for item in instances.values_mut() {
-        if !Path::new(&item.file_path)
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("var"))
-        {
+        if !super::package_identity::is_var_package_path(Path::new(&item.file_path)) {
             continue;
         }
         let key = item.package_id.to_lowercase();
         let same_identity = snapshot.witnesses.get(&item.file_path).is_some_and(|keep| {
-            Path::new(keep).file_stem() == Path::new(&item.file_path).file_stem()
+            super::package_identity::package_stem(Path::new(keep))
+                .or_else(|| Path::new(keep).file_stem().and_then(|s| s.to_str()))
+                == super::package_identity::package_stem(Path::new(&item.file_path))
+                    .or_else(|| Path::new(&item.file_path).file_stem().and_then(|s| s.to_str()))
         });
         if p.manual.contains(&key)
             || (!same_identity && (!p.complete || p.required.contains_key(&key)))

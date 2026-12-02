@@ -99,19 +99,21 @@ pub async fn scan_vam_directory(
         }
         {
             let mut upsert_failure = tx.prepare_cached(
-                "INSERT INTO physical_packages (file_path, package_id, size_bytes, modified_time, scan_time, scan_status, last_error)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'failed', ?6)
+                "INSERT INTO physical_packages (file_path, package_id, size_bytes, modified_time, scan_time, scan_status, last_error, enabled)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'failed', ?6, ?7)
                  ON CONFLICT(file_path) DO UPDATE SET package_id=excluded.package_id,
                     size_bytes=excluded.size_bytes, modified_time=excluded.modified_time,
+                    enabled=excluded.enabled,
                     scan_status='failed', last_error=excluded.last_error, file_md5=NULL",
             )?;
 
             for failure in &scan_result.failures {
-                let package_id = Path::new(&failure.file_path)
-                    .file_stem()
-                    .and_then(|name| name.to_str())
+                let failure_path = Path::new(&failure.file_path);
+                let package_id = crate::services::package_identity::package_stem(failure_path)
+                    .or_else(|| failure_path.file_stem().and_then(|name| name.to_str()))
                     .unwrap_or(&failure.file_path)
                     .to_string();
+                let enabled = i32::from(!crate::services::package_identity::is_disabled_var_path(failure_path));
                 upsert_failure
                     .execute(rusqlite::params![
                         failure.file_path,
@@ -120,6 +122,7 @@ pub async fn scan_vam_directory(
                         failure.modified_time,
                         chrono::Utc::now().to_rfc3339(),
                         failure.error,
+                        enabled,
                     ])
                     .map_err(|e| {
                         crate::errors::AppError::Database(format!(

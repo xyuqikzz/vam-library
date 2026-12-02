@@ -149,10 +149,7 @@ pub fn valid_id(id: &str) -> bool {
         && !id.chars().any(|c| c.is_control() || "<>:\"/\\|?*".contains(c))
 }
 fn cleanup_file_id(path: &Path) -> Option<String> {
-    if !has_extension(path, "var") {
-        return None;
-    }
-    let id = path.file_stem()?.to_str()?;
+    let id = super::package_identity::package_stem(path)?;
     valid_id(id).then(|| id.to_string())
 }
 fn checked(cancel: &AtomicBool) -> Result<()> {
@@ -1127,7 +1124,7 @@ fn catalog(
     }
     for root in &ctx.roots {
         let (list, skipped) =
-            cleanup_inventory(Path::new(root), cancel, |p| has_extension(p, "var"))?;
+            cleanup_inventory(Path::new(root), cancel, super::package_identity::is_var_package_path)?;
         // A skipped link could contain an unobserved consumer. Managed instances
         // are handled conservatively until their mapping has been restored.
         if skipped {
@@ -2473,7 +2470,10 @@ pub(crate) fn validate_dedup_deletions(db: &Database, ctx: &Context, paths: &[St
     }
     let proven_copies = !paths.is_empty() && paths.iter().all(|path| equivalent.get(path).is_some_and(|keep| {
         !paths.contains(keep) && Path::new(keep).exists() && ctx.owns(Path::new(keep))
-            && Path::new(path).file_stem() == Path::new(keep).file_stem()
+            && super::package_identity::package_stem(Path::new(path))
+                .or_else(|| Path::new(path).file_stem().and_then(|s| s.to_str()))
+                == super::package_identity::package_stem(Path::new(keep))
+                    .or_else(|| Path::new(keep).file_stem().and_then(|s| s.to_str()))
     }));
     if proven_copies || (equivalent.is_empty() && preserves_package_copies(ctx, paths)?) {
         return Ok(());
@@ -2545,7 +2545,7 @@ fn preserves_package_copies(ctx: &Context, paths: &[String]) -> Result<bool> {
     if paths.iter().any(|path| !ctx.owns(Path::new(path))) {
         return Err("清理文件不属于当前游戏实例".into());
     }
-    let has_nonstandard = paths.iter().any(|path| has_extension(Path::new(path), "var") && files::package_name(Path::new(path)).is_none());
+    let has_nonstandard = paths.iter().any(|path| super::package_identity::is_var_package_path(Path::new(path)) && files::package_name(Path::new(path)).is_none());
     let selected: HashSet<_> = paths.iter().map(|p| files::path_key(p)).collect();
     let ids: BTreeSet<_> = paths
         .iter()

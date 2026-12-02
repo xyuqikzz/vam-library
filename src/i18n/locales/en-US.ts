@@ -7,6 +7,7 @@ import { statsViewEn } from '../statsView'
 import { prefsEditorEn } from '../prefsEditor'
 import { onlineEn } from '../online'
 import { depCompletionEn } from '../depCompletion'
+import { profilesEn } from '../profiles'
 export default {
   ingestionRepair: ingestionRepairEn,
   sceneLaunch: sceneLaunchEn,
@@ -16,6 +17,7 @@ export default {
   prefsEditor: prefsEditorEn,
   online: onlineEn,
   depCompletion: depCompletionEn,
+  profiles: profilesEn,
   gameContent: {
     sceneActions: 'Scene launch options', launchScene: 'Launch scene', launchingScene: 'Launching scene…',
     addAppearance: 'Add preset',
@@ -170,6 +172,7 @@ export default {
   sidebar: {
     short: uiEn.short,
     ingestion: 'Quick Import',
+    profiles: 'Scene Profiles',
     browse: 'BROWSE',
     resources: 'RESOURCES',
     tools: 'TOOLS',

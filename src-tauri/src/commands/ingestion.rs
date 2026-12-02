@@ -102,7 +102,7 @@ fn inventory(
         return Ok((vec![], vec![]));
     }
     let (mut entries, warnings) = files::inventory(root, excluded)?;
-    entries.retain(|f| is_var_path(Path::new(&f.path)));
+    entries.retain(|f| crate::services::package_identity::is_var_package_path(Path::new(&f.path)));
     Ok((entries, warnings))
 }
 

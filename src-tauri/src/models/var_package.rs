@@ -32,6 +32,10 @@ pub struct VarPackage {
     pub scan_time: String,
 }
 
+fn default_enabled() -> bool {
+    true
+}
+
 /// Summary for list views (lighter weight than full VarPackage)
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[allow(dead_code)]
@@ -55,4 +59,7 @@ pub struct VarPackageSummary {
     pub scan_time: String,
     /// 用户自定义标签
     pub tags: Vec<String>,
+    /// 是否处于启用状态（`.var` 为 true，`.var.disabled` 为 false）
+    #[serde(default = "default_enabled")]
+    pub enabled: bool,
 }

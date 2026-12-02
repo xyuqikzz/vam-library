@@ -12,6 +12,7 @@ pub mod library_events;
 pub mod migration;
 pub mod on_demand;
 pub mod packages;
+pub mod profiles;
 pub mod cleanup;
 pub mod repair;
 pub mod scan;

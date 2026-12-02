@@ -303,6 +303,9 @@ fn scene_launch_path(ctx: &Context, sources: &[PackageSource], source: &ContentR
     if !is_content(&source.path, "scene") { return Err("请选择场景 JSON 文件".into()); }
     if let Some(id) = &source.package_id {
         let package = source_package(sources, source)?;
+        if crate::services::package_identity::is_disabled_var_path(&package.file) {
+            return Err("此资源包当前已禁用（.var.disabled），请先启用该包后再启动场景".into());
+        }
         let mut archive = zip::ZipArchive::new(File::open(&package.file).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         archive.by_name(&source.path).map_err(|_| "场景文件已不存在，请刷新资源包".to_string())?;
         let addon = fs::canonicalize(ctx.root.join("AddonPackages")).map_err(|e| e.to_string())?;

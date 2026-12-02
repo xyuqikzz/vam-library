@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Decompose a filename without inventing an alias for a renamed package.
 /// Only a complete, in-range decimal version can be used for version ordering.
@@ -10,11 +10,68 @@ pub(crate) struct PackageIdentity<'a> {
     pub version: Option<i32>,
 }
 
-pub(crate) fn from_path(path: &Path) -> Option<PackageIdentity<'_>> {
-    if !path.extension()?.eq_ignore_ascii_case("var") {
-        return None;
+/// 剥离 `.var` 或 `.var.disabled` 后缀，返回 `(包干名, 是否启用)`。
+pub(crate) fn strip_var_suffix(filename: &str) -> Option<(&str, bool)> {
+    const DISABLED_LEN: usize = ".var.disabled".len();
+    const VAR_LEN: usize = ".var".len();
+    if filename.len() > DISABLED_LEN
+        && filename.is_char_boundary(filename.len() - DISABLED_LEN)
+        && filename[filename.len() - DISABLED_LEN..].eq_ignore_ascii_case(".var.disabled")
+    {
+        return Some((&filename[..filename.len() - DISABLED_LEN], false));
     }
-    from_id(path.file_stem()?.to_str()?)
+    if filename.len() > VAR_LEN
+        && filename.is_char_boundary(filename.len() - VAR_LEN)
+        && filename[filename.len() - VAR_LEN..].eq_ignore_ascii_case(".var")
+    {
+        return Some((&filename[..filename.len() - VAR_LEN], true));
+    }
+    None
+}
+
+/// 判断路径是否为受支持的 VaM 资源包文件（`.var` 或 `.var.disabled`，大小写不敏感）。
+pub(crate) fn is_var_package_path(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .and_then(strip_var_suffix)
+        .is_some()
+}
+
+/// 判断路径是否处于 `.var.disabled` 禁用状态。
+pub(crate) fn is_disabled_var_path(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .and_then(strip_var_suffix)
+        .is_some_and(|(_, enabled)| !enabled)
+}
+
+/// 提取 `.var` 或 `.var.disabled` 文件的包干名（不含 `.var` / `.var.disabled` 后缀）。
+pub(crate) fn package_stem(path: &Path) -> Option<&str> {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .and_then(strip_var_suffix)
+        .map(|(stem, _)| stem)
+}
+
+/// 计算 `.var` 与 `.var.disabled` 互相切换后的目标路径；非资源包路径返回 None。
+pub(crate) fn toggled_var_path(path: &Path, enable: bool) -> Option<PathBuf> {
+    let filename = path.file_name()?.to_str()?;
+    let (_, currently_enabled) = strip_var_suffix(filename)?;
+    if currently_enabled == enable {
+        return Some(path.to_path_buf());
+    }
+    let next_name = if enable {
+        // 去掉末尾 9 字节 `.disabled`
+        let disabled_suffix_len = ".disabled".len();
+        filename[..filename.len() - disabled_suffix_len].to_string()
+    } else {
+        format!("{filename}.disabled")
+    };
+    Some(path.with_file_name(next_name))
+}
+
+pub(crate) fn from_path(path: &Path) -> Option<PackageIdentity<'_>> {
+    from_id(package_stem(path)?)
 }
 
 pub(crate) fn from_id(id: &str) -> Option<PackageIdentity<'_>> {
@@ -68,5 +125,22 @@ mod tests {
             "Author.Name.1 .var", "Author.Na:me.1.var", "Author.Name.1.zip"] {
             assert!(from_path(Path::new(filename)).is_none(), "{filename}");
         }
+    }
+
+    #[test]
+    fn disabled_var_suffix_parses_same_identity_and_toggles_cleanly() {
+        let disabled = Path::new("E:/VaM/AddonPackages/Author.Sub.Scene.12.var.disabled");
+        assert!(is_var_package_path(disabled));
+        assert!(is_disabled_var_path(disabled));
+        assert_eq!(package_stem(disabled), Some("Author.Sub.Scene.12"));
+        let id = from_path(disabled).unwrap();
+        assert_eq!((id.id, id.creator, id.name, id.version), ("Author.Sub.Scene.12", "Author", "Sub.Scene", Some(12)));
+
+        let enabled = toggled_var_path(disabled, true).unwrap();
+        assert_eq!(enabled, Path::new("E:/VaM/AddonPackages/Author.Sub.Scene.12.var"));
+        assert!(!is_disabled_var_path(&enabled));
+        assert_eq!(toggled_var_path(&enabled, false).unwrap(), disabled);
+        assert_eq!(toggled_var_path(disabled, false).unwrap(), disabled);
+        assert_eq!(toggled_var_path(&enabled, true).unwrap(), enabled);
     }
 }

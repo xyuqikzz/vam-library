@@ -213,11 +213,7 @@ fn build_plan(
         if destination.exists()
             || reserved.contains(&files::path_key(&destination.to_string_lossy()))
         {
-            if source
-                .extension()
-                .map(|e| e.eq_ignore_ascii_case("var"))
-                .unwrap_or(false)
-            {
+            if crate::services::package_identity::is_var_package_path(source) {
                 conflicts.push(format!(
                     "保留源文件，VAR 同名冲突（请先去重）: {} → {}",
                     file.path,

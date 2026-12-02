@@ -62,6 +62,7 @@ const resourcesItems = computed<NavItem[]>(() => [
   { route: '/download', label: t('sidebar.downloadCenter'), short: t('sidebar.short.download'), icon: 'download' },
 ])
 const toolMenuItems = computed<MenuItem[]>(() => [
+  { value: '/profiles', label: t('sidebar.profiles'), icon: 'play' },
   { value: '/dependency-completion', label: t('sidebar.dependencyCompletion'), icon: 'link' },
   { value: '/cleanup', label: t('ui.cleanup'), icon: 'filter' },
   { value: '/deduplication', label: t('sidebar.deduplication'), icon: 'copy' },

@@ -319,15 +319,19 @@ const tagAnchor = ref<HTMLElement | null>(null)
 const sortAnchor = ref<HTMLElement | null>(null)
 const issuesOnly = ref(false)
 const favoritesOnly = ref(false)
+const disabledOnly = ref(false)
 const favorites = useFavoritesStore()
 const favoritePackageCount = computed(() => packages.value.filter(pkg => favorites.countFor(pkg.id) > 0).length)
+const disabledPackageCount = computed(() => packages.value.filter(pkg => pkg.enabled === false).length)
 const missingCounts = computed(() => { const result: Record<string, number> = {}; for (const item of localLibraryStore.missingDependencies) result[item.package_id] = (result[item.package_id] || 0) + 1; return result })
 const problemIds = computed(() => new Set([...Object.keys(missingCounts.value), ...localLibraryStore.corruptedPackages.map(item => item.package_id)]))
 const displayPackages = computed(() => sortedPackages.value.filter(item =>
-  (!issuesOnly.value || problemIds.value.has(item.id)) && (!favoritesOnly.value || favorites.countFor(item.id) > 0)))
+  (!issuesOnly.value || problemIds.value.has(item.id))
+  && (!favoritesOnly.value || favorites.countFor(item.id) > 0)
+  && (!disabledOnly.value || item.enabled === false)))
 const emptyTitle = computed(() => t(favoritesOnly.value && !favoritePackageCount.value ? 'ui.noFavoritePackages' : packages.value.length ? 'ui.noMatchingPackages' : 'packages.noPackages'))
 const emptyDescription = computed(() => t(favoritesOnly.value && !favoritePackageCount.value ? 'ui.noFavoritePackagesHelp' : packages.value.length ? 'ui.noMatchingPackagesHelp' : 'packages.noPackagesDesc'))
-function clearFilters() { favoritesOnly.value = false; issuesOnly.value = false; selectedType.value = 'all'; selectedFolder.value = ''; selectedTag.value = ''; packageNameQuery.value = ''; appStore.searchQuery = '' }
+function clearFilters() { favoritesOnly.value = false; issuesOnly.value = false; disabledOnly.value = false; selectedType.value = 'all'; selectedFolder.value = ''; selectedTag.value = ''; packageNameQuery.value = ''; appStore.searchQuery = '' }
 const latestScanTime = computed(() => packages.value.reduce((latest, item) => Math.max(latest, Date.parse(item.scan_time) || 0), 0))
 const packageSubtitle = computed(() => [t('ui.total', { count: packages.value.length }), formatSize(packages.value.reduce((sum, item) => sum + item.size_bytes, 0)), latestScanTime.value ? t('ui.synced', { minutes: Math.max(0, Math.floor((Date.now() - latestScanTime.value) / 60000)) }) : t('ui.notSynced')])
 const viewOptions = computed(() => [{ value: 'large-card', label: t('packages.cardView'), icon: 'grid' as const }, { value: 'list', label: t('packages.listView'), icon: 'list' as const }])
@@ -443,6 +447,9 @@ onUnmounted(() => window.removeEventListener('keydown', focusSearch))
           <UiChip :selected="favoritesOnly" :count="favoritePackageCount" :title="favorites.error ? t('ui.loadFailed', { error: favorites.error }) : undefined" @click="favoritesOnly = !favoritesOnly">
             {{ t('ui.favorite') }}
           </UiChip>
+          <UiChip :selected="disabledOnly" :count="disabledPackageCount" class="disabled-filter-chip" @click="disabledOnly = !disabledOnly">
+            {{ t('profiles.filterDisabled') }}
+          </UiChip>
         </div>
       </template>
     </PageHeader>
@@ -460,6 +467,7 @@ onUnmounted(() => window.removeEventListener('keydown', focusSearch))
         @update:view-mode="viewMode = $event"
         @package-deleted="handlePackageDeleted"
         @tags-change="handleTagsChanged"
+        @enabled-change="handlePackageDeleted"
       >
         <template #empty-action>
           <UiButton v-if="packages.length" variant="secondary" @click="clearFilters">{{ t('ui.clearFilters') }}</UiButton>

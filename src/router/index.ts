@@ -66,7 +66,13 @@ const router = createRouter({
         },
         {
           path: 'on-demand',
-          redirect: '/ingestion',
+          redirect: '/profiles',
+        },
+        {
+          path: 'profiles',
+          name: 'profiles',
+          component: () => import('@/views/ProfilesView.vue'),
+          meta: { title: 'Scene Profiles' },
         },
         {
           path: 'migration',

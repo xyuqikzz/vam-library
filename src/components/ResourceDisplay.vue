@@ -62,6 +62,7 @@ const emit = defineEmits<{
   'update:viewMode': [mode: 'large-card' | 'small-card' | 'list']
   'packageDeleted': [result: QuickDeleteResult]
   'tagsChange': [packageId: string, tags: string[]]
+  'enabledChange': [packageId: string, enabled: boolean]
 }>()
 
 const { t } = useI18n()
@@ -386,7 +387,7 @@ defineExpose({ selectPackage, openDetails })
     <PackageDetails v-if="selectedPackage" ref="packageDetails" :key="selectedPackage.id"
       :item="selectedPackage" :image="thumbnails[selectedPackage.id]" v-model:expanded="detailsExpanded"
       :show-quick-delete="showQuickDelete" :available-tags="availableTags" @busy-change="extractingCharacter = $event" @close="closeDetails"
-      @package-deleted="emit('packageDeleted', $event)" @tags-change="(id, tags) => emit('tagsChange', id, tags)" />
+      @package-deleted="emit('packageDeleted', $event)" @tags-change="(id, tags) => emit('tagsChange', id, tags)" @enabled-change="(id, enabled) => emit('enabledChange', id, enabled)" />
     <UiMenu
       v-model:open="cardMenuOpen"
       :anchor="cardMenuAnchor"

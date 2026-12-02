@@ -62,8 +62,11 @@ fn parse_var_file_internal(
 
     // Parse creator, name, version from filename
     let (creator, name, version) = parse_var_filename(filename)?;
-    // Preserve suffixes and leading zeroes: .1, .01 and .1_2 are distinct files.
-    let id = path.file_stem().and_then(|stem| stem.to_str()).unwrap().to_string();
+    // Preserve suffixes and leading zeroes: .1, .01 and .1_2 are distinct files,
+    // while stripping both `.var` and `.var.disabled` cleanly.
+    let id = super::package_identity::package_stem(path)
+        .ok_or_else(|| AppError::Parse(format!("Invalid .var filename: {}", path.display())))?
+        .to_string();
 
     // Open as ZIP archive
     let file = std::fs::File::open(path).map_err(|e| {

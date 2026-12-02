@@ -12,7 +12,10 @@ const props = withDefaults(defineProps<{
   missing?: boolean
   canOpen?: boolean
   canShare?: boolean
-}>(), { canOpen: true, canShare: true })
+  canToggleEnabled?: boolean
+  packageEnabled?: boolean
+  togglingEnabled?: boolean
+}>(), { canOpen: true, canShare: true, canToggleEnabled: false, packageEnabled: true, togglingEnabled: false })
 const emit = defineEmits<{
   launch: []
   extract: []
@@ -21,6 +24,7 @@ const emit = defineEmits<{
   copy: []
   delete: []
   complete: []
+  toggleEnabled: []
 }>()
 const { t } = useI18n()
 const menuOpen = ref(false),
@@ -33,6 +37,16 @@ const items = computed<MenuItem[]>(() => [
     disabled: props.disabled,
   },
   { value: 'copy', label: t('ui.copyId'), icon: 'copy', shortcut: 'Ctrl C' },
+  ...(props.canToggleEnabled
+    ? [
+        {
+          value: 'toggleEnabled',
+          label: props.packageEnabled ? t('profiles.toggleDisable') : t('profiles.toggleEnable'),
+          icon: props.packageEnabled ? ('pause' as const) : ('play' as const),
+          disabled: props.togglingEnabled || props.disabled || props.deleting,
+        },
+      ]
+    : []),
   ...(props.canDelete
     ? [
         { value: 'separator', label: '', separator: true },
@@ -54,6 +68,7 @@ function toggle(event: MouseEvent) {
 function choose(item: MenuItem) {
   if (item.value === 'extract') emit('extract')
   if (item.value === 'copy') emit('copy')
+  if (item.value === 'toggleEnabled') emit('toggleEnabled')
   if (item.value === 'delete') emit('delete')
 }
 </script>

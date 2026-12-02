@@ -258,7 +258,8 @@ pub async fn list_packages(
                         COALESCE(p.file_created_time, p.scan_time) as created_time, p.scan_time,
                         (SELECT COUNT(*) FROM dependencies d WHERE d.package_id = p.id) as dep_count,
                         (SELECT COUNT(*) FROM dependencies d WHERE d.depends_on_id = p.id) as rev_dep_count,
-                        (SELECT COUNT(*) FROM contents c WHERE c.package_id = p.id) as content_count
+                        (SELECT COUNT(*) FROM contents c WHERE c.package_id = p.id) as content_count,
+                        COALESCE(p.enabled, 1) as enabled
                  FROM packages p
                  ORDER BY p.creator, p.name, p.version",
             )
@@ -349,7 +350,8 @@ pub async fn get_package_summary(
                         COALESCE(p.file_created_time, p.scan_time) as created_time, p.scan_time,
                         (SELECT COUNT(*) FROM dependencies d WHERE d.package_id = p.id) as dep_count,
                         (SELECT COUNT(*) FROM dependencies d WHERE d.depends_on_id = p.id) as rev_dep_count,
-                        (SELECT COUNT(*) FROM contents c WHERE c.package_id = p.id) as content_count
+                        (SELECT COUNT(*) FROM contents c WHERE c.package_id = p.id) as content_count,
+                        COALESCE(p.enabled, 1) as enabled
                  FROM packages p
                  WHERE p.id = ?1",
             )
@@ -678,12 +680,17 @@ fn map_package_summary_row(
         serde_json::from_str(&resource_types_json).unwrap_or_default();
     let resource_types = normalize_resource_types(resource_types);
 
+    let file_path: String = row.get(4)?;
+    let enabled_col: i64 = row.get(12).unwrap_or(1);
+    let enabled = enabled_col != 0
+        && !crate::services::package_identity::is_disabled_var_path(Path::new(&file_path));
+
     Ok(VarPackageSummary {
         id: package_id,
         creator: row.get(1)?,
         name: row.get(2)?,
         version: row.get(3)?,
-        file_path: row.get(4)?,
+        file_path,
         size_bytes: row.get(5)?,
         resource_types,
         created_time: row.get(7)?,
@@ -692,6 +699,7 @@ fn map_package_summary_row(
         dependents_count: row.get(10)?,
         content_count: row.get(11)?,
         tags,
+        enabled,
     })
 }
 
@@ -702,6 +710,7 @@ fn physical_package_summary(
     scan_time: String,
 ) -> VarPackageSummary {
     let (creator, name, version) = package_identity_from_id(&package_id);
+    let enabled = !crate::services::package_identity::is_disabled_var_path(Path::new(&file_path));
 
     VarPackageSummary {
         id: package_id,
@@ -717,6 +726,7 @@ fn physical_package_summary(
         created_time: scan_time.clone(),
         scan_time,
         tags: Vec::new(),
+        enabled,
     }
 }
 

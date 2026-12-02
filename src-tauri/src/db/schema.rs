@@ -151,6 +151,24 @@ CREATE TABLE IF NOT EXISTS hub_update_ignores (
 );
 ";
 
+const CREATE_SCENE_PROFILES_TABLE: &str = "
+CREATE TABLE IF NOT EXISTS scene_profiles (
+    id              TEXT PRIMARY KEY,
+    name            TEXT NOT NULL,
+    description     TEXT NOT NULL DEFAULT '',
+    package_ids     TEXT NOT NULL DEFAULT '[]',
+    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+";
+
+const CREATE_PROFILE_STATE_TABLE: &str = "
+CREATE TABLE IF NOT EXISTS profile_state (
+    key             TEXT PRIMARY KEY,
+    value           TEXT NOT NULL
+);
+";
+
 /// Index creation statements for query performance
 const CREATE_INDEXES: &str = "
 CREATE INDEX IF NOT EXISTS idx_packages_creator ON packages(creator);
@@ -183,6 +201,7 @@ pub fn create_tables(conn: &Connection) -> Result<(), AppError> {
     );")?;
     conn.execute_batch(CREATE_PACKAGES_TABLE)
         .map_err(|e| AppError::Database(format!("Failed to create packages table: {}", e)))?;
+    ensure_column(conn, "packages", "enabled", "INTEGER NOT NULL DEFAULT 1")?;
 
     conn.execute_batch(CREATE_PHYSICAL_PACKAGES_TABLE)
         .map_err(|e| {
@@ -196,6 +215,12 @@ pub fn create_tables(conn: &Connection) -> Result<(), AppError> {
         "TEXT NOT NULL DEFAULT 'ok'",
     )?;
     ensure_column(conn, "physical_packages", "last_error", "TEXT")?;
+    ensure_column(
+        conn,
+        "physical_packages",
+        "enabled",
+        "INTEGER NOT NULL DEFAULT 1",
+    )?;
 
     conn.execute_batch(CREATE_CONTENTS_TABLE)
         .map_err(|e| AppError::Database(format!("Failed to create contents table: {}", e)))?;
@@ -312,6 +337,16 @@ pub fn create_tables(conn: &Connection) -> Result<(), AppError> {
     conn.execute_batch(CREATE_HUB_UPDATE_IGNORES_TABLE)
         .map_err(|e| {
             AppError::Database(format!("Failed to create hub_update_ignores table: {}", e))
+        })?;
+
+    conn.execute_batch(CREATE_SCENE_PROFILES_TABLE)
+        .map_err(|e| {
+            AppError::Database(format!("Failed to create scene_profiles table: {}", e))
+        })?;
+
+    conn.execute_batch(CREATE_PROFILE_STATE_TABLE)
+        .map_err(|e| {
+            AppError::Database(format!("Failed to create profile_state table: {}", e))
         })?;
 
     conn.execute_batch(CREATE_INDEXES)

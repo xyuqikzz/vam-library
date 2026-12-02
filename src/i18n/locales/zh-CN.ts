@@ -7,6 +7,7 @@ import { statsViewZh } from '../statsView'
 import { prefsEditorZh } from '../prefsEditor'
 import { onlineZh } from '../online'
 import { depCompletionZh } from '../depCompletion'
+import { profilesZh } from '../profiles'
 export default {
   ingestionRepair: ingestionRepairZh,
   sceneLaunch: sceneLaunchZh,
@@ -16,6 +17,7 @@ export default {
   prefsEditor: prefsEditorZh,
   online: onlineZh,
   depCompletion: depCompletionZh,
+  profiles: profilesZh,
   gameContent: {
     sceneActions: '场景启动选项', launchScene: '启动场景', launchingScene: '正在启动场景…',
     addAppearance: '新增预设',
@@ -170,6 +172,7 @@ export default {
   sidebar: {
     short: uiZh.short,
     ingestion: '快捷入库',
+    profiles: '场景方案',
     browse: '浏览',
     resources: '资源',
     tools: '工具',

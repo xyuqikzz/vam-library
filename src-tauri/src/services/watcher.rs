@@ -44,7 +44,7 @@ pub fn start_watching(
                 for path in &event.paths {
                     if app.try_state::<crate::commands::cleanup::CleanupState>().is_some_and(|s| s.executing.load(std::sync::atomic::Ordering::SeqCst)) || path.components().any(|c| c.as_os_str() == ".trash") { continue; }
                     if let Some(p) = path.to_str() {
-                        let is_var = p.ends_with(".var");
+                        let is_var = crate::services::package_identity::is_var_package_path(path);
                         let change = FileChangeEvent {
                             path: p.to_string(),
                             kind: kind_str.to_string(),

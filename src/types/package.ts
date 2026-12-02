@@ -28,6 +28,8 @@ export interface PackageDisplayItem {
   created_time: string;
   scan_time: string;
   tags: string[];
+  /** 是否启用（.var 为 true，.var.disabled 为 false） */
+  enabled?: boolean;
 }
 
 /** Shared details accept package metadata or a local resource without invented package fields. */

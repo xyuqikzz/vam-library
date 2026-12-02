@@ -117,6 +117,7 @@ const emit = defineEmits<{
   favoriteChange: [source: GameContentRef, favorite: boolean]
   sceneNameChange: [source: GameContentRef, alias: string | null]
   tagsChange: [packageId: string, tags: string[]]
+  enabledChange: [packageId: string, enabled: boolean]
 }>()
 const { t } = useI18n()
 const router = useRouter()
@@ -136,6 +137,43 @@ const displayTitle = computed(() => currentScene.value?.alias || selectedPackage
 const packageTags = ref<string[]>([])
 const tagInput = ref('')
 const savingTags = ref(false)
+const packageEnabled = ref(true)
+const togglingEnabled = ref(false)
+watch(
+  () => [selectedPackage.value.id, selectedPackage.value.enabled, selectedPackage.value.file_path] as const,
+  () => {
+    const disabledByPath = Boolean(selectedPackage.value.file_path && /\.var\.disabled$/i.test(selectedPackage.value.file_path))
+    packageEnabled.value = selectedPackage.value.enabled !== false && !disabledByPath
+  },
+  { immediate: true },
+)
+async function togglePackageEnabled() {
+  const targetId = packageId.value
+  if (!targetId || unavailable.value || togglingEnabled.value) return
+  const nextEnabled = !packageEnabled.value
+  const requestEpoch = epoch
+  togglingEnabled.value = true
+  try {
+    await invoke('set_packages_enabled', {
+      packageIds: [targetId],
+      enabled: nextEnabled,
+    })
+    if (!alive || requestEpoch !== epoch) return
+    packageEnabled.value = nextEnabled
+    emit('enabledChange', targetId, nextEnabled)
+    notify.success(
+      t(nextEnabled ? 'profiles.toggleSuccessEnable' : 'profiles.toggleSuccessDisable', {
+        name: selectedPackage.value.name || targetId,
+      }),
+    )
+  } catch (err) {
+    if (alive && requestEpoch === epoch) {
+      notify.error(t('profiles.toggleFailed', { error: String(err) }))
+    }
+  } finally {
+    if (alive && requestEpoch === epoch) togglingEnabled.value = false
+  }
+}
 watch(
   () => [selectedPackage.value.id, selectedPackage.value.tags] as const,
   () => {
@@ -928,6 +966,9 @@ defineExpose({
               :launching="launching"
               :can-open="!!selectedPackage.file_path || !packageId"
               :can-share="!!packageId"
+              :can-toggle-enabled="!!packageId && !unavailable"
+              :package-enabled="packageEnabled"
+              :toggling-enabled="togglingEnabled"
               :can-delete="showQuickDelete"
               :deleting="deleteLoading"
               :missing="showCompleteDependencyButton"
@@ -937,6 +978,7 @@ defineExpose({
               @share="openShareModal"
               @open="openPackageFolder"
               @copy="copyPackageName"
+              @toggle-enabled="togglePackageEnabled"
               @delete="quickDeleteSelected(true)"
               @complete="completeSelectedPackageDependencies"
             />

@@ -109,10 +109,7 @@ pub fn scan_addon_packages_with_cache(
                 ))
             })?;
             if !entry.file_type().is_file()
-                || !entry
-                    .path()
-                    .extension()
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("var"))
+                || !crate::services::package_identity::is_var_package_path(entry.path())
             {
                 continue;
             }

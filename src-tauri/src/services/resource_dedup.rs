@@ -111,11 +111,7 @@ pub(super) fn scan_cached(root: &Path, excluded: HashSet<String>, cache: &mut Ca
         check(cancel)?;
         progress("metadata", index, disk_files.len(), cache.bytes);
         let path = Path::new(&file.path);
-        if path
-            .extension()
-            .map(|e| e.eq_ignore_ascii_case("var"))
-            .unwrap_or(false)
-        {
+        if super::package_identity::is_var_package_path(path) {
             let owner = files::package_name(path)
                 .map(|p| p.id)
                 .unwrap_or_else(|| path.file_name().unwrap().to_string_lossy().into_owned());

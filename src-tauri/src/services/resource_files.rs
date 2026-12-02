@@ -331,15 +331,19 @@ pub fn update_index_path(
     destination: &str,
 ) -> Result<(), crate::errors::AppError> {
     let key = path_key(source);
+    let enabled = i32::from(!super::package_identity::is_disabled_var_path(Path::new(destination)));
     // Multiple physical copies share a package ID. Only move the row whose path moved.
-    conn.execute("UPDATE packages SET file_path=?1, updated_at=datetime('now') WHERE lower(replace(file_path, '\\', '/'))=?2", rusqlite::params![destination,key])?;
+    conn.execute(
+        "UPDATE packages SET file_path=?1, enabled=?2, updated_at=datetime('now') WHERE lower(replace(file_path, '\\', '/'))=?3",
+        rusqlite::params![destination, enabled, key],
+    )?;
     conn.execute(
         "DELETE FROM physical_packages WHERE lower(replace(file_path, '\\', '/'))=?1",
         [path_key(destination)],
     )?;
     conn.execute(
-        "UPDATE physical_packages SET file_path=?1 WHERE lower(replace(file_path, '\\', '/'))=?2",
-        rusqlite::params![destination, key],
+        "UPDATE physical_packages SET file_path=?1, enabled=?2 WHERE lower(replace(file_path, '\\', '/'))=?3",
+        rusqlite::params![destination, enabled, key],
     )?;
     Ok(())
 }
@@ -367,9 +371,10 @@ pub fn index_parsed_package(
         .as_ref()
         .map(|m| m.license_type.as_str())
         .unwrap_or_default();
-    conn.prepare_cached("INSERT INTO packages (id,creator,name,version,file_path,size_bytes,resource_types,meta_json,license_type,scan_time,file_created_time,description,credits,instructions,promotional_link) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15) ON CONFLICT(id) DO UPDATE SET creator=excluded.creator,name=excluded.name,version=excluded.version,file_created_time=excluded.file_created_time,file_path=excluded.file_path,size_bytes=excluded.size_bytes,resource_types=excluded.resource_types,meta_json=excluded.meta_json,license_type=excluded.license_type,description=excluded.description,credits=excluded.credits,instructions=excluded.instructions,promotional_link=excluded.promotional_link,updated_at=datetime('now')")?.execute(
-        rusqlite::params![pkg.id,pkg.creator,pkg.name,pkg.version,pkg.file_path,pkg.size_bytes,types,meta_json,license,pkg.scan_time,pkg.created_time,pkg.meta.as_ref().and_then(|m|m.description.as_ref()),pkg.meta.as_ref().and_then(|m|m.credits.as_ref()),pkg.meta.as_ref().and_then(|m|m.instructions.as_ref()),pkg.meta.as_ref().and_then(|m|m.promotional_link.as_ref())])?;
-    conn.prepare_cached("INSERT INTO physical_packages (file_path,package_id,size_bytes,modified_time,scan_time) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(file_path) DO UPDATE SET package_id=excluded.package_id,size_bytes=excluded.size_bytes,modified_time=excluded.modified_time,scan_status='ok',last_error=NULL,file_md5=NULL")?.execute(rusqlite::params![pkg.file_path,pkg.id,pkg.size_bytes,pkg.modified_time,pkg.scan_time])?;
+    let enabled = i32::from(!super::package_identity::is_disabled_var_path(Path::new(&pkg.file_path)));
+    conn.prepare_cached("INSERT INTO packages (id,creator,name,version,file_path,size_bytes,resource_types,meta_json,license_type,scan_time,file_created_time,description,credits,instructions,promotional_link,enabled) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16) ON CONFLICT(id) DO UPDATE SET creator=excluded.creator,name=excluded.name,version=excluded.version,file_created_time=excluded.file_created_time,file_path=excluded.file_path,size_bytes=excluded.size_bytes,resource_types=excluded.resource_types,meta_json=excluded.meta_json,license_type=excluded.license_type,description=excluded.description,credits=excluded.credits,instructions=excluded.instructions,promotional_link=excluded.promotional_link,enabled=excluded.enabled,updated_at=datetime('now')")?.execute(
+        rusqlite::params![pkg.id,pkg.creator,pkg.name,pkg.version,pkg.file_path,pkg.size_bytes,types,meta_json,license,pkg.scan_time,pkg.created_time,pkg.meta.as_ref().and_then(|m|m.description.as_ref()),pkg.meta.as_ref().and_then(|m|m.credits.as_ref()),pkg.meta.as_ref().and_then(|m|m.instructions.as_ref()),pkg.meta.as_ref().and_then(|m|m.promotional_link.as_ref()),enabled])?;
+    conn.prepare_cached("INSERT INTO physical_packages (file_path,package_id,size_bytes,modified_time,scan_time,enabled) VALUES (?1,?2,?3,?4,?5,?6) ON CONFLICT(file_path) DO UPDATE SET package_id=excluded.package_id,size_bytes=excluded.size_bytes,modified_time=excluded.modified_time,enabled=excluded.enabled,scan_status='ok',last_error=NULL,file_md5=NULL")?.execute(rusqlite::params![pkg.file_path,pkg.id,pkg.size_bytes,pkg.modified_time,pkg.scan_time,enabled])?;
     conn.prepare_cached("DELETE FROM contents WHERE package_id=?1")?
         .execute([&pkg.id])?;
     conn.prepare_cached("DELETE FROM dependencies WHERE package_id=?1")?

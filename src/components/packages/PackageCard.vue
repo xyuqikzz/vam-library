@@ -12,6 +12,7 @@ export interface CardResource {
   version?: number
   size_bytes?: number
   resource_types?: string[]
+  enabled?: boolean
 }
 const props = defineProps<{
   item: CardResource
@@ -51,6 +52,7 @@ const type = computed(() => props.item.resource_types?.[0] || 'other')
       selected: selected || checked,
       landscape,
       loading,
+      'is-disabled': item.enabled === false,
       'large-card': !landscape,
       'small-card': landscape,
     }"
@@ -113,6 +115,7 @@ const type = computed(() => props.item.resource_types?.[0] || 'other')
       />
     </label>
     <div v-else class="package-badges">
+      <span v-if="item.enabled === false" class="package-disabled">{{ t('profiles.disabledBadge') }}</span>
       <span v-if="fresh" class="package-new">{{ t('ui.new') }}</span>
       <span v-if="missing" class="package-missing">{{ t('ui.missing', { count: missing }) }}</span>
       <span v-if="favorite" class="package-favorite" :title="favoriteTitle || t('ui.favorite')" :aria-label="favoriteTitle || t('ui.favorite')"><Icon name="star" :size="14" /></span>
@@ -240,6 +243,7 @@ const type = computed(() => props.item.resource_types?.[0] || 'other')
   border-radius: inherit;
 }
 .package-type,
+.package-disabled,
 .package-missing,
 .package-favorite,
 .package-new {
@@ -279,6 +283,13 @@ const type = computed(() => props.item.resource_types?.[0] || 'other')
 .package-missing {
   background: var(--color-warning);
   color: var(--color-warning-ink);
+}
+.package-disabled {
+  background: var(--bg-on-image);
+  color: var(--text-secondary);
+}
+.package-card.is-disabled .package-preview img {
+  filter: grayscale(0.65) opacity(0.75);
 }
 .package-favorite {
   pointer-events: auto;

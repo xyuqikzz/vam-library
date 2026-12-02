@@ -169,6 +169,9 @@ fn infer_package_id(path: &Path, db_package_id: Option<&str>) -> String {
     if let Some(name) = files::package_name(path) {
         return name.id;
     }
+    if let Some(stem) = crate::services::package_identity::package_stem(path) {
+        return stem.to_string();
+    }
     path.file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.to_string_lossy().into_owned())
