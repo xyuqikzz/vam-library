@@ -72,6 +72,7 @@ export const cleanupZh = {
   batchTagSkipped: '，跳过 {count} 个未建立记录的文件',
   batchTagEmpty: '请至少选择一个要添加或移除的标签',
   batchTagFailed: '没能批量更新标签：{error}',
+  shareSelected: '打包分享所选资源…',
 }
 export const cleanupEn = {
   viewPackageDetails: 'View package details: {name}',
@@ -147,4 +148,5 @@ export const cleanupEn = {
   batchTagSkipped: ', skipped {count} unindexed files',
   batchTagEmpty: 'Choose at least one tag to add or remove',
   batchTagFailed: 'Could not update tags: {error}',
+  shareSelected: 'Export selected as share ZIP…',
 }

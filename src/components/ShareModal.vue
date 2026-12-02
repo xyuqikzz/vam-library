@@ -45,21 +45,20 @@
       <p class="share-total">
         {{ $t('share.total', { count: totalFiles, size: formatSize(totalSizeBytes) }) }}
       </p>
+      <p v-if="shareScopeLabel" class="share-scope-note">{{ shareScopeLabel }}</p>
 
       <section class="share-section">
         <h4>{{ $t('share.packList') }}</h4>
         <ul class="share-list">
-          <li>
-            <span class="item-name" :title="packageId">{{ packageId }}</span>
-            <span class="item-tag">{{ $t('share.selectedPackage') }}</span>
-          </li>
           <li v-for="dep in dependencies" :key="dep.id">
             <span class="item-name" :title="dep.id">{{ dep.id }}</span>
+            <span v-if="rootSet.has(dep.id.toLowerCase())" class="item-tag">{{ $t('share.selectedPackage') }}</span>
             <span class="item-size">{{ formatSize(dep.size_bytes) }}</span>
           </li>
         </ul>
         <p v-if="dependencies.length === 0" class="share-hint">{{ $t('share.noDependencies') }}</p>
       </section>
+      <p class="share-manifest-hint">{{ $t('share.manifestIncludedHint') }}</p>
 
       <section v-if="missingDependencies.length > 0" class="share-section">
         <h4 class="missing-title">
@@ -102,14 +101,18 @@ import UiModal from '@/components/ui/UiModal.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import Icon from '@/components/ui/Icon.vue'
 import { formatSize } from '@/utils/bytes'
-import { ref, watch, onUnmounted } from 'vue'
+import { computed, ref, watch, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { open, save } from '@tauri-apps/plugin-dialog'
+import { revealItemInDir } from '@tauri-apps/plugin-opener'
 
 const props = defineProps<{
   visible: boolean
-  packageId: string
+  packageId?: string
+  packageIds?: string[]
+  tags?: string[]
 }>()
 
 const emit = defineEmits<{
@@ -122,6 +125,7 @@ const { t } = useI18n()
 const loading = ref(false)
 const dependencies = ref<any[]>([])
 const missingDependencies = ref<string[]>([])
+const rootPackageIds = ref<string[]>([])
 const totalSizeBytes = ref(0)
 const totalFiles = ref(0)
 
@@ -142,11 +146,49 @@ const exportedZipPath = ref('')
 
 let unlistenProgress: (() => void) | null = null
 
-// Watch visibility and packageId change to fetch data
+const normalizedPackageIds = computed(() =>
+  (props.packageIds || []).map(id => id.trim()).filter(Boolean),
+)
+const normalizedTags = computed(() =>
+  (props.tags || []).map(tag => tag.trim()).filter(Boolean),
+)
+const isBatchMode = computed(() =>
+  normalizedTags.value.length > 0 || normalizedPackageIds.value.length > 0,
+)
+const hasShareTarget = computed(() =>
+  isBatchMode.value || Boolean(props.packageId && props.packageId.trim()),
+)
+const rootSet = computed(() => {
+  const list = rootPackageIds.value.length
+    ? rootPackageIds.value
+    : isBatchMode.value
+      ? normalizedPackageIds.value
+      : props.packageId
+        ? [props.packageId]
+        : []
+  return new Set(list.map(id => id.toLowerCase()))
+})
+const shareScopeLabel = computed(() => {
+  if (normalizedTags.value.length > 0) {
+    return t('share.selectedTagSummary', { tag: normalizedTags.value.join(', ') })
+  }
+  const rootCount = rootPackageIds.value.length || normalizedPackageIds.value.length
+  if (rootCount > 1) {
+    return t('share.selectedPackagesSummary', { count: rootCount })
+  }
+  return ''
+})
+
+// 监听弹窗开关与分享目标变化，重新拉取依赖闭包预览
 watch(
-  () => [props.visible, props.packageId],
-  async ([vis, pkgId]) => {
-    if (vis && pkgId) {
+  () => [
+    props.visible,
+    props.packageId || '',
+    normalizedPackageIds.value.join('|'),
+    normalizedTags.value.join('|'),
+  ],
+  async ([vis]) => {
+    if (vis && hasShareTarget.value) {
       phase.value = 'preview'
       isZipping.value = false
       currentFile.value = ''
@@ -157,12 +199,13 @@ watch(
       excludeListPath.value = null
       excludeListName.value = ''
       excludedCount.value = 0
+      rootPackageIds.value = []
       await fetchPreview()
     } else {
       cleanupListener()
     }
   },
-  { immediate: true }
+  { immediate: true },
 )
 
 onUnmounted(() => {
@@ -176,18 +219,25 @@ function cleanupListener() {
   }
 }
 
-// ── Fetch Dependency Share Preview ───────────────────────────
+// ── 获取依赖闭包分享预览 ──────────────────────────────────────
 async function fetchPreview() {
-  if (!props.packageId) return
+  if (!hasShareTarget.value) return
   loading.value = true
   phase.value = 'preview'
   try {
-    const preview = await invoke<any>('get_share_preview', {
-      packageId: props.packageId,
-      excludeListPath: excludeListPath.value
-    })
+    const preview = isBatchMode.value
+      ? await invoke<any>('get_batch_share_preview', {
+          packageIds: normalizedPackageIds.value.length ? normalizedPackageIds.value : null,
+          tags: normalizedTags.value.length ? normalizedTags.value : null,
+          excludeListPath: excludeListPath.value,
+        })
+      : await invoke<any>('get_share_preview', {
+          packageId: props.packageId,
+          excludeListPath: excludeListPath.value,
+        })
     dependencies.value = preview.dependencies || []
     missingDependencies.value = preview.missing_dependencies || []
+    rootPackageIds.value = preview.root_package_ids || (props.packageId ? [props.packageId] : [])
     totalSizeBytes.value = preview.total_size_bytes || 0
     totalFiles.value = preview.total_files || 0
     excludedCount.value = preview.excluded_count || 0
@@ -203,11 +253,15 @@ async function fetchPreview() {
 // ── Native Dialog & Start Sharing ────────────────────────────
 async function startSharing() {
   try {
-    // 1. Choose Save Location using Native Save Dialog
-    const { save } = await import('@tauri-apps/plugin-dialog')
+    // 1. 选择保存位置并生成默认压缩包名称
 
-    // Suggested filename from package id
-    const cleanPackageId = props.packageId.replace(/[\/\\:\*\?"<>\|]/g, '_')
+    // 根据单包 / 标签 / 多包模式生成默认压缩包名称
+    const rawBaseName = normalizedTags.value.length > 0
+      ? `tag_${normalizedTags.value.join('_')}`
+      : isBatchMode.value
+        ? `batch_${rootPackageIds.value.length || normalizedPackageIds.value.length}_packages`
+        : (props.packageId || 'vam_packages')
+    const cleanPackageId = rawBaseName.replace(/[\/\\:\*\?"<>\|]/g, '_')
     const defaultFilename = `${cleanPackageId}_shared.zip`
 
     const selectedPath = await save({
@@ -251,14 +305,23 @@ async function startSharing() {
       }
     })
 
-    // 3. Trigger Tauri background packaging command
+    // 3. 触发 Tauri 后台打包命令
     phase.value = 'zipping'
     isZipping.value = true
-    await invoke('export_share_zip', {
-      packageId: props.packageId,
-      targetZipPath: selectedPath,
-      excludeListPath: excludeListPath.value
-    })
+    if (isBatchMode.value) {
+      await invoke('export_batch_share_zip', {
+        packageIds: normalizedPackageIds.value.length ? normalizedPackageIds.value : null,
+        tags: normalizedTags.value.length ? normalizedTags.value : null,
+        targetZipPath: selectedPath,
+        excludeListPath: excludeListPath.value,
+      })
+    } else {
+      await invoke('export_share_zip', {
+        packageId: props.packageId,
+        targetZipPath: selectedPath,
+        excludeListPath: excludeListPath.value,
+      })
+    }
 
   } catch (err: any) {
     console.error('Error starting sharing:', err)
@@ -271,7 +334,6 @@ async function startSharing() {
 
 async function handleImportExcludeList() {
   try {
-    const { open } = await import('@tauri-apps/plugin-dialog')
     const selected = await open({
       title: t('share.importExcludeBtn'),
       filters: [{
@@ -301,7 +363,6 @@ function handleClearExcludeList() {
 async function revealZip() {
   if (!exportedZipPath.value) return
   try {
-    const { revealItemInDir } = await import('@tauri-apps/plugin-opener')
     await revealItemInDir(exportedZipPath.value)
   } catch (e) {
     console.error('Failed to open file explorer:', e)
@@ -422,6 +483,12 @@ function handleClose() {
   color: var(--text-primary);
   font-size: var(--text-base);
   font-weight: var(--font-semibold);
+}
+
+.share-scope-note,
+.share-manifest-hint {
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
 }
 
 .share-section {

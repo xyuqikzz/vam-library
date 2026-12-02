@@ -179,8 +179,11 @@ pub fn run() {
             commands::download::resolve_hub_dependencies,
             commands::download::cancel_hub_dependency_resolution,
             commands::share::get_share_preview,
+            commands::share::get_batch_share_preview,
             commands::share::export_share_zip,
+            commands::share::export_batch_share_zip,
             commands::share::export_installed_packages,
+            commands::share::analyze_external_dependency_source,
             commands::unpack::analyze_archive,
             commands::unpack::execute_unpack,
         ])

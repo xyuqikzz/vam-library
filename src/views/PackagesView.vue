@@ -17,6 +17,7 @@ import { useLocalLibraryStore } from '@/stores/localLibrary'
 import { useFavoritesStore } from '@/stores/favorites'
 import SearchInput from '@/components/common/SearchInput.vue'
 import ResourceDisplay from '@/components/ResourceDisplay.vue'
+import ShareModal from '@/components/ShareModal.vue'
 import type { PackageDisplayItem } from '@/types/package'
 
 const { t } = useI18n()
@@ -32,6 +33,7 @@ const selectedType = ref('all')
 const selectedFolder = ref('')
 const selectedTag = ref('')
 const tagMenuOpen = ref(false)
+const tagShareVisible = ref(false)
 const sortMenuOpen = ref(false)
 const packageNameQuery = ref('')
 const isFolderPanelOpen = ref(false)
@@ -425,6 +427,16 @@ onUnmounted(() => window.removeEventListener('keydown', focusSearch))
             {{ t('packages.tags') }}: {{ selectedTag || t('packages.tagFilterAll') }}
             <Icon name="chevron-down" :size="14" />
           </UiButton>
+          <UiButton
+            v-if="selectedTag"
+            size="sm"
+            variant="secondary"
+            icon="share"
+            class="tag-share-trigger"
+            @click="tagShareVisible = true"
+          >
+            {{ t('share.shareByTag') }}
+          </UiButton>
           <UiChip :selected="issuesOnly" :count="problemIds.size" @click="issuesOnly = !issuesOnly">
             {{ t('ui.issues') }}
           </UiChip>
@@ -508,6 +520,11 @@ onUnmounted(() => window.removeEventListener('keydown', focusSearch))
         </div>
       </div>
     </UiMenu>
+    <ShareModal
+      :visible="tagShareVisible"
+      :tags="selectedTag ? [selectedTag] : []"
+      @close="tagShareVisible = false"
+    />
   </div>
 </template>
 <style scoped>

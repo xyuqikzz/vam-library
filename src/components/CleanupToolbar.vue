@@ -124,6 +124,11 @@
         </UiButton>
       </template>
     </UiModal>
+    <ShareModal
+      :visible="batchShareOpen"
+      :package-ids="[...store.selected]"
+      @close="batchShareOpen = false"
+    />
   </div>
 </template>
 <script setup lang="ts">
@@ -142,6 +147,7 @@ import { useNotification } from '@/composables/useNotification'
 import { hiddenSelectionCount } from '@/utils/cleanupSelection'
 import { brokenInfoIds } from '@/utils/cleanupIssues'
 import CleanupPreviewDialog from './CleanupPreviewDialog.vue'
+import ShareModal from '@/components/ShareModal.vue'
 import type { PackageDisplayItem } from '@/types/package'
 import type { CleanupBatch } from '@/types/cleanup'
 
@@ -163,6 +169,7 @@ const { t } = useI18n()
 const busy = ref(false)
 const moreOpen = ref(false)
 const batchTagOpen = ref(false)
+const batchShareOpen = ref(false)
 const batchTagSaving = ref(false)
 const batchAddInput = ref('')
 const batchQuickAddTags = ref(new Set<string>())
@@ -215,12 +222,14 @@ const moreItems = computed<MenuItem[]>(() => {
     { value: 'unmark', label: t('cleanup.unmark'), disabled: noSelection },
     { value: 'sep-tag', label: '', separator: true },
     { value: 'batchTag', label: t('cleanup.batchTag'), disabled: noSelection },
+    { value: 'shareSelected', label: t('cleanup.shareSelected'), disabled: noSelection },
   ]
 })
 function runMore(action: string) {
   if (action === 'selectAll') selectAll()
   else if (action === 'pending' || action === 'protect' || action === 'unmark') void update(action)
   else if (action === 'batchTag') openBatchTagModal()
+  else if (action === 'shareSelected') batchShareOpen.value = true
 }
 function openBatchTagModal() {
   if (unavailable.value || !store.selected.size) return

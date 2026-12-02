@@ -5,6 +5,17 @@
         <span v-if="lastRefreshedText" class="toolbar-hint">{{ lastRefreshedText }}</span>
         <UiButton
           variant="secondary"
+          icon="upload"
+          class="import-source-btn"
+          :loading="importingSource"
+          :loading-text="t('depCompletion.importingSource')"
+          :disabled="busy || !appStore.vamRootPath"
+          @click="importExternalSource"
+        >
+          {{ t('depCompletion.importSource') }}
+        </UiButton>
+        <UiButton
+          variant="secondary"
           icon="refresh"
           :loading="localLibraryStore.loading"
           :loading-text="t('depCompletion.checking')"
@@ -24,6 +35,32 @@
       </template>
     </PageHeader>
     <div class="b2-page-body">
+      <section v-if="importedReport" class="imported-banner glass-panel" role="status">
+        <div class="imported-banner-main">
+          <div class="imported-banner-head">
+            <strong class="imported-banner-name" :title="importedReport.sourcePath">{{ importedReport.sourceName }}</strong>
+            <span class="summary-chip">
+              {{
+                importedReport.sourceKind === 'txt_manifest'
+                  ? t('depCompletion.importBannerKindTxt')
+                  : t('depCompletion.importBannerKindJson')
+              }}
+            </span>
+          </div>
+          <p class="imported-banner-summary">
+            {{
+              t('depCompletion.importBannerSummary', {
+                total: importedReport.totalReferenced,
+                satisfied: importedReport.satisfiedCount,
+                missing: importedReport.missingItems.length,
+              })
+            }}
+          </p>
+        </div>
+        <UiButton variant="ghost" size="sm" @click="clearImportedSource">
+          {{ t('depCompletion.importBannerClear') }}
+        </UiButton>
+      </section>
       <section v-if="!localLibraryStore.loading" class="stats-row">
         <StatCard
           :title="t('depCompletion.stats.missing')"
@@ -115,7 +152,7 @@
         <EmptyState
           v-else
           icon="M4 7h16M4 12h16M4 17h10"
-          :title="t('depCompletion.emptyTitle')"
+          :title="emptyTitle"
           :description="emptyDescription"
           :hide-action="Boolean(appStore.vamRootPath)"
         >
@@ -245,6 +282,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { invoke } from '@tauri-apps/api/core'
+import { open } from '@tauri-apps/plugin-dialog'
 import { useAppStore } from '@/stores/app'
 import { useDownloadStore } from '@/stores/download'
 import { useLocalLibraryStore } from '@/stores/localLibrary'
@@ -310,8 +348,28 @@ const downloadStore = useDownloadStore()
 const localLibraryStore = useLocalLibraryStore()
 const notify = useNotification()
 
+interface ImportedMissingDependency {
+  package_id: string
+  depends_on_id: string
+  required_version: string
+  dependent_package: string
+  status: string
+  installed_version: number | null
+}
+
+interface ExternalDependencyGapReport {
+  sourcePath: string
+  sourceName: string
+  sourceKind: 'txt_manifest' | 'json_scene'
+  totalReferenced: number
+  satisfiedCount: number
+  missingItems: ImportedMissingDependency[]
+}
+
 const previewOpen = ref(false)
 const previewLoading = ref(false)
+const importingSource = ref(false)
+const importedReport = ref<ExternalDependencyGapReport | null>(null)
 const previewGroups = ref<PreviewGroup[]>([])
 const resolutionMode = ref<ResolutionMode>('required')
 const resolvingProgress = ref({ current: 0, total: 0 })
@@ -322,22 +380,28 @@ const modeOptions = computed(() => [
   { value: 'latest', label: t('depCompletion.modal.modeLatest') },
 ])
 
-const busy = computed(() => localLibraryStore.loading || previewLoading.value)
+const busy = computed(() => localLibraryStore.loading || previewLoading.value || importingSource.value)
 
-const missingEntryCount = computed(() => localLibraryStore.missingDependencies.length)
+const activeMissingDependencies = computed(() => (
+  importedReport.value
+    ? importedReport.value.missingItems
+    : localLibraryStore.missingDependencies
+))
+
+const missingEntryCount = computed(() => activeMissingDependencies.value.length)
 
 const affectedPackageCount = computed(() => {
-  return new Set(localLibraryStore.missingDependencies.map(item => item.package_id)).size
+  return new Set(activeMissingDependencies.value.map(item => item.package_id)).size
 })
 
 const lowerVersionCount = computed(() => (
-  localLibraryStore.missingDependencies.filter(item => item.status === 'lower_version').length
+  activeMissingDependencies.value.filter(item => item.status === 'lower_version').length
 ))
 
 const dependencyGroups = computed<DependencyGroup[]>(() => {
   const map = new Map<string, DependencyGroup>()
 
-  for (const item of localLibraryStore.missingDependencies) {
+  for (const item of activeMissingDependencies.value) {
     const parsed = parseDependencyId(item.depends_on_id)
     if (!parsed) continue
 
@@ -437,16 +501,57 @@ const lastRefreshedText = computed(() => {
   return t('depCompletion.lastChecked', { time })
 })
 
+const emptyTitle = computed(() => (
+  importedReport.value
+    ? t('depCompletion.importAllSatisfiedTitle')
+    : t('depCompletion.emptyTitle')
+))
+
 const emptyDescription = computed(() => (
-  appStore.vamRootPath
-    ? t('depCompletion.emptyReady')
-    : t('depCompletion.emptyNoRoot')
+  importedReport.value
+    ? t('depCompletion.importAllSatisfiedDesc')
+    : appStore.vamRootPath
+      ? t('depCompletion.emptyReady')
+      : t('depCompletion.emptyNoRoot')
 ))
 
 onMounted(async () => {
   await localLibraryStore.ensureLoaded()
   lastRefreshedAt.value = new Date()
 })
+
+async function importExternalSource() {
+  if (!appStore.vamRootPath) {
+    notify.warning(t('depCompletion.toast.needDirectory'))
+    router.push('/settings')
+    return
+  }
+
+  try {
+    const selected = await open({
+      title: t('depCompletion.importDialogTitle'),
+      filters: [{
+        name: t('depCompletion.importDialogFilter'),
+        extensions: ['txt', 'json', 'vap', 'vaj'],
+      }],
+    })
+    if (!selected || typeof selected !== 'string') return
+
+    importingSource.value = true
+    const report = await invoke<ExternalDependencyGapReport>('analyze_external_dependency_source', {
+      filePath: selected,
+    })
+    importedReport.value = report
+  } catch (error) {
+    notify.error(t('depCompletion.importFailed', { error: String(error) }))
+  } finally {
+    importingSource.value = false
+  }
+}
+
+function clearImportedSource() {
+  importedReport.value = null
+}
 
 async function refreshLibrary() {
   if (!appStore.vamRootPath) {
@@ -672,6 +777,44 @@ function chunkArray<T>(list: T[], size: number) {
 .toolbar-hint {
   font-size: var(--text-xs);
   color: var(--text-tertiary);
+}
+
+.imported-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-lg);
+}
+
+.imported-banner-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.imported-banner-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.imported-banner-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-semibold);
+}
+
+.imported-banner-summary {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
 }
 
 /* 统计卡片 */
