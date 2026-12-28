@@ -6,7 +6,7 @@
 
 **Languages / 语言:** [English](#english) · [中文](#中文)
 
-> ⚠️ **Status / 项目状态:** Early development (`v0.1.4`). Features and APIs may change. / 早期开发阶段（`v0.1.4`），功能与接口可能变动。
+> ⚠️ **Status / 项目状态:** Early development (`v0.2.0`). Features and APIs may change. / 早期开发阶段（`v0.2.0`），功能与接口可能变动。
 
 ---
 

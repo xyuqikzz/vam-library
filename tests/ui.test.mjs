@@ -168,6 +168,8 @@ test('card status badges coexist in order and give way to selection in multi-sel
   }) })
   app.mount('#app'); t.after(() => app.unmount())
   assert.deepEqual([...document.querySelector('.package-badges').children].map(el => el.className), ['package-new', 'package-missing', 'package-favorite'])
+  assert.equal(document.querySelector('.package-hover'), null)
+  assert.equal(document.querySelector('[aria-label="ui.more"]'), null)
   assert.equal(document.querySelector('.package-favorite').title, 'Contains 2 favorite scenes')
   assert.equal(document.querySelector('.package-badges button'), null)
   multiSelect.value = true; await nextTick()
@@ -245,4 +247,286 @@ test('custom select opens listbox, supports keyboard navigation, emits change on
   await nextTick()
   assert.equal(document.querySelector('.ui-select-panel'), null)
   assert.equal(document.activeElement, trigger)
+})
+
+test('surface quality honors reduced transparency independently of motion and old optical settings', async t => {
+  const storage = dom.window.localStorage
+  globalThis.localStorage = storage
+  storage.setItem('vamlibrary-lg-refraction', 'on')
+  storage.setItem('vamlibrary-lg-scale', '120')
+  storage.setItem('vamlibrary-material', 'ultra')
+  storage.setItem('vamlibrary-motion', 'performance')
+  const solid = new dom.window.EventTarget()
+  solid.matches = true
+  const oldMatch = window.matchMedia
+  window.matchMedia = query => query.includes('reduced-transparency') ? solid : undefined
+  const { installDisplayPreferences, materialLevel, motionLevel } = await import(load('src/composables/useDisplayPreferences.ts'))
+  const dispose = installDisplayPreferences()
+  t.after(() => {
+    dispose()
+    materialLevel.value = motionLevel.value = 'standard'
+    window.matchMedia = oldMatch
+    storage.clear()
+    delete globalThis.localStorage
+    delete document.documentElement.dataset.materialLevel
+    delete document.documentElement.dataset.motionLevel
+  })
+  const root = document.documentElement
+  assert.equal(root.dataset.materialLevel, 'reduced')
+  assert.equal(root.dataset.motionLevel, 'performance')
+  solid.matches = false
+  solid.dispatchEvent(new dom.window.Event('change'))
+  assert.equal(root.dataset.materialLevel, 'ultra')
+  materialLevel.value = 'performance'
+  assert.equal(storage.getItem('vamlibrary-material'), 'performance')
+  assert.equal(root.style.getPropertyValue('--lg-refraction-scale'), '')
+  assert.equal(root.hasAttribute('data-liquid-refraction'), false)
+})
+
+test('PageHeader renders title, actions and filters without vue-router', async t => {
+  const { default: PageHeader } = await import(load('src/components/layout/PageHeader.vue'))
+  const app = createApp({
+    render: () => h(
+      PageHeader,
+      { title: 'Packages', subtitle: 'Local vault' },
+      {
+        actions: () => h('button', { id: 'ph-action' }, 'Scan'),
+        filters: () => h('span', { id: 'ph-filter' }, 'All'),
+      },
+    ),
+  })
+  app.mount('#app')
+  t.after(() => app.unmount())
+  await nextTick()
+  assert.ok(document.querySelector('.page-header'))
+  assert.ok(document.querySelector('.page-header').textContent.includes('Packages'))
+  assert.equal(document.querySelector('#ph-action')?.textContent, 'Scan')
+  assert.equal(document.querySelector('#ph-filter')?.textContent, 'All')
+})
+
+test('CommandPalette filters entries, navigates with keyboard and closes on Escape', async t => {
+  const { default: CommandPalette } = await import(load('src/components/layout/CommandPalette.vue'))
+  const open = ref(true)
+  const executed = []
+  const entries = [
+    { id: 'act-scan', group: 'actions', label: 'Rescan library', icon: 'refresh', run: () => { executed.push('scan') } },
+    { id: 'nav-settings', group: 'navigate', label: 'Settings', icon: 'settings', run: () => { executed.push('settings') } },
+    { id: 'pkg-demo', group: 'packages', label: 'Creator.SceneDemo.1', subtitle: 'Creator', icon: 'package', run: () => { executed.push('pkg') } },
+  ]
+  const app = createApp({
+    render: () => h(CommandPalette, {
+      open: open.value,
+      entries,
+      'onUpdate:open': value => { open.value = value },
+    }),
+  })
+  app.mount('#app')
+  t.after(() => app.unmount())
+  await nextTick(); await nextTick()
+
+  const dialog = document.body.querySelector('[role="dialog"]')
+  assert.ok(dialog)
+  // 未输入关键字时隐藏 packages 分组，仅展示前两项
+  assert.equal(dialog.querySelectorAll('.palette-item').length, 2)
+
+  // 按 ArrowDown + Enter 选中第二项（Settings）
+  const input = dialog.querySelector('.palette-input')
+  key(input, 'ArrowDown')
+  await nextTick()
+  key(input, 'Enter')
+  await nextTick()
+  assert.deepEqual(executed, ['settings'])
+  assert.equal(open.value, false)
+
+  // 重新打开后输入关键字过滤出资源包，并按 Escape 关闭
+  open.value = true
+  await nextTick(); await nextTick()
+  const inputAgain = document.body.querySelector('.palette-input')
+  inputAgain.value = 'SceneDemo'
+  inputAgain.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+  await nextTick()
+  const filteredItems = document.body.querySelectorAll('.palette-item')
+  assert.equal(filteredItems.length, 1)
+  assert.ok(filteredItems[0].textContent.includes('Creator.SceneDemo.1'))
+
+  key(inputAgain, 'Escape')
+  await nextTick()
+  assert.equal(open.value, false)
+})
+
+test('motion directives and composables degrade safely to immediate target state in jsdom', async t => {
+  const {
+    vScrollReveal,
+    vMagnetic,
+    vTilt,
+    vMarquee,
+    useCountUp,
+    useTextScramble,
+    useTypewriter,
+    useScrollNarrative,
+  } = await import(load('src/composables/useMotion.ts'))
+
+  const targetNum = ref(128)
+  const targetText = ref('就绪')
+  const open = ref(true)
+  let countDisplay
+  let scrambleDisplay
+  let typewriterResult
+  let scrollNarrative
+
+  const app = createApp({
+    setup() {
+      countDisplay = useCountUp(() => targetNum.value)
+      scrambleDisplay = useTextScramble(() => targetText.value)
+      typewriterResult = useTypewriter(() => '搜索命令与资源包', () => open.value)
+      scrollNarrative = useScrollNarrative()
+      return () => h('div', { class: 'motion-probe' }, [
+        h('span', { class: 'probe-count' }, countDisplay.value),
+        h('span', { class: 'probe-scramble' }, scrambleDisplay.value),
+        h('span', { class: 'probe-type' }, typewriterResult.displayText.value),
+      ])
+    },
+  })
+  app.mount('#app')
+  t.after(() => app.unmount())
+  await nextTick()
+
+  assert.equal(document.querySelector('.probe-count').textContent, '128')
+  assert.equal(document.querySelector('.probe-scramble').textContent, '就绪')
+  assert.equal(document.querySelector('.probe-type').textContent, '搜索命令与资源包')
+  assert.equal(typewriterResult.isTyping.value, false)
+
+  targetNum.value = 256
+  targetText.value = '已更新'
+  await nextTick()
+  assert.equal(document.querySelector('.probe-count').textContent, '256')
+  assert.equal(document.querySelector('.probe-scramble').textContent, '已更新')
+
+  const el = document.querySelector('.motion-probe')
+  for (const dir of [vScrollReveal, vMagnetic, vTilt, vMarquee]) {
+    dir.mounted(el, { value: true })
+    dir.unmounted(el)
+  }
+  assert.equal(el.classList.contains('is-revealed'), true)
+
+  scrollNarrative.updateFromTarget({ scrollTop: 48 })
+  scrollNarrative.resetScrollState()
+  assert.equal(scrollNarrative.isScrolled.value, false)
+})
+
+test('floating launcher opens navigation without starting the game and stays open in its tools menu', async t => {
+  const calls = []
+  globalThis.__dockInvoke = (command, args) => { calls.push([command, args]); return Promise.resolve() }
+  const loadDock = componentLoader({
+    'vue-router': moduleUrl("export const useRouter = () => ({ push(path) { globalThis.__dockRoutes.push(path) } }); export const useRoute = () => ({ path: '/dashboard' })"),
+    'vue-i18n': moduleUrl('export const useI18n = () => ({ t: key => key })'),
+    '@/stores/app': moduleUrl("export const useAppStore = () => ({ vamRootPath: 'C:/Sample' })"),
+    '@/stores/download': moduleUrl('export const useDownloadStore = () => ({ startListeners() {}, stopListeners() {}, fetchQueue() {}, activeAndPendingCount: 0 })'),
+    '@tauri-apps/api/core': moduleUrl('export const invoke = (...args) => globalThis.__dockInvoke(...args)'),
+  })
+  const { default: Sidebar } = await import(loadDock('src/components/layout/AppSidebar.vue'))
+  const routes = globalThis.__dockRoutes = []
+  const app = createApp(Sidebar)
+  app.mount('#app')
+  t.after(() => { app.unmount(); delete globalThis.__dockInvoke; delete globalThis.__dockRoutes })
+  const dock = document.querySelector('.app-sidebar')
+  const trigger = dock.querySelector('.dock-trigger')
+  const flyout = dock.querySelector('.dock-flyout')
+  assert.ok(flyout.hasAttribute('inert'))
+  const tabs = [...flyout.querySelectorAll('.dock-tab')]
+  assert.deepEqual(tabs.map(tab => tab.querySelector('svg').dataset.icon), ['dashboard', 'package', 'globe', 'chart', 'tools', 'settings'])
+  assert.ok(tabs.every(tab => tab.getAttribute('aria-label') && tab.textContent.trim() === ''))
+  assert.equal(tabs[0].getAttribute('aria-current'), 'page')
+  dock.dispatchEvent(new dom.window.PointerEvent('pointerenter', { pointerType: 'mouse' }))
+  await nextTick()
+  assert.equal(flyout.hasAttribute('inert'), false)
+  dock.querySelector('[aria-haspopup="menu"]').click()
+  await nextTick(); await nextTick()
+  dock.dispatchEvent(new dom.window.PointerEvent('pointerleave', { pointerType: 'mouse' }))
+  await nextTick()
+  assert.equal(flyout.hasAttribute('inert'), false)
+  key(document.querySelector('[role="menuitem"]'), 'Escape')
+  await nextTick()
+  key(trigger, 'Escape')
+  await nextTick()
+  assert.ok(flyout.hasAttribute('inert'))
+  trigger.dispatchEvent(new dom.window.PointerEvent('click', { pointerType: 'touch', bubbles: true }))
+  await nextTick()
+  assert.equal(flyout.hasAttribute('inert'), false)
+  assert.deepEqual(calls, [])
+  trigger.dispatchEvent(new dom.window.PointerEvent('click', { pointerType: 'touch', bubbles: true }))
+  assert.equal(calls.length, 1)
+  tabs[1].click()
+  await nextTick()
+  assert.deepEqual(routes, ['/packages'])
+  assert.ok(flyout.hasAttribute('inert'))
+  trigger.click()
+  assert.deepEqual(calls, Array(2).fill(['launch_vam_direct', { vamRoot: 'C:/Sample' }]))
+})
+
+test('unified titlebar exposes deep drag region, brand logo and syncs window maximize state', async t => {
+  let resizeHandler = null
+  let maximized = false
+  let unlistened = false
+  const winActions = []
+  globalThis.__titlebarWin = {
+    async isDecorated() { return false },
+    async isMaximized() { return maximized },
+    async onResized(cb) { resizeHandler = cb; return () => { unlistened = true } },
+    async minimize() { winActions.push('minimize') },
+    async toggleMaximize() { winActions.push('toggleMaximize'); maximized = !maximized },
+    async close() { winActions.push('close') },
+  }
+  globalThis.__titlebarRef = ref
+  window.__TAURI_INTERNALS__ = {}
+  const loadTitlebar = componentLoader({
+    'vue-router': moduleUrl("export const useRouter = () => ({ push() {} }); export const useRoute = () => ({ path: '/settings' })"),
+    'vue-i18n': moduleUrl('export const useI18n = () => ({ t: key => key })'),
+    pinia: moduleUrl('export const storeToRefs = s => ({ vamInstances: globalThis.__titlebarRef(s.vamInstances), activeInstanceId: globalThis.__titlebarRef(s.activeInstanceId), vamRootPath: globalThis.__titlebarRef(s.vamRootPath), lightTheme: globalThis.__titlebarRef(s.lightTheme) })'),
+    '@/stores/app': moduleUrl("export const useAppStore = () => ({ vamInstances: [{ id: '1', name: 'Default' }], activeInstanceId: '1', vamRootPath: 'E:/Game/vam', lightTheme: true, saveInstances() {}, setTheme() {} })"),
+    '@/stores/download': moduleUrl('export const useDownloadStore = () => ({ activeAndPendingCount: 0 })'),
+    '@tauri-apps/api/window': moduleUrl('export const getCurrentWindow = () => globalThis.__titlebarWin'),
+  })
+  const { default: SpatialTopBar } = await import(loadTitlebar('src/components/layout/SpatialTopBar.vue'))
+  const events = []
+  const app = createApp({
+    render: () => h(SpatialTopBar, { onMaximizedChange: val => events.push(val) }),
+  })
+  app.mount('#app')
+  t.after(() => {
+    app.unmount()
+    delete window.__TAURI_INTERNALS__
+    delete globalThis.__titlebarWin
+    delete globalThis.__titlebarRef
+  })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  await nextTick()
+
+  const header = document.querySelector('.app-titlebar')
+  assert.equal(header.getAttribute('data-tauri-drag-region'), 'deep')
+  assert.ok(header.classList.contains('is-undecorated'))
+  assert.ok(header.querySelector('.brand-logo'))
+  assert.ok(header.querySelector('.titlebar-divider'))
+
+  const controls = [...header.querySelectorAll('.window-controls .win-btn')]
+  assert.equal(controls.length, 3)
+  assert.equal(controls[1].querySelector('svg').dataset.icon, 'win-maximize')
+
+  // 点击最大化按钮并验证图标与事件同步
+  controls[1].click()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  await nextTick()
+  assert.deepEqual(winActions, ['toggleMaximize'])
+  assert.equal(controls[1].querySelector('svg').dataset.icon, 'win-restore')
+  assert.deepEqual(events, [true])
+
+  // 模拟外部触发窗口还原（如 Win+↓ 或拖拽还原），验证 onResized 同步
+  maximized = false
+  await resizeHandler()
+  await nextTick()
+  assert.equal(controls[1].querySelector('svg').dataset.icon, 'win-maximize')
+  assert.deepEqual(events, [true, false])
+
+  app.unmount()
+  assert.equal(unlistened, true)
 })

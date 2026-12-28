@@ -159,32 +159,30 @@ ol {
    ============================================================ */
 
 /* ── Custom Select (下拉框) ───────────────────────────────────── */
-select,
-.sort-select,
-.setting-select,
-.hub-select {
+select {
   appearance: none;
   -webkit-appearance: none;
   -moz-appearance: none;
   box-sizing: border-box;
   height: var(--control-h-md);
-  min-width: 140px;
-  padding: 0 var(--space-8) 0 var(--space-4);
+  min-width: 120px;
+  padding: 0 var(--space-8) 0 var(--space-3);
   border: none;
   border-radius: var(--radius-control);
   background-color: var(--bg-input);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
   /* 两个变量着色的三角片保留下拉箭头，避免 data URI 内写死描边颜色。 */
   background-image:
     linear-gradient(45deg, transparent 50%, var(--text-tertiary) 50%),
     linear-gradient(135deg, var(--text-tertiary) 50%, transparent 50%);
   background-repeat: no-repeat;
   background-position:
-    right 20px center,
-    right 16px center;
+    right 16px center,
+    right 12px center;
   background-size: 4px 4px;
   color: var(--text-primary);
   font-size: var(--text-base);
-  font-weight: var(--font-semibold);
+  font-weight: var(--font-medium);
   cursor: pointer;
   outline: none;
   transition:
@@ -192,20 +190,15 @@ select,
     box-shadow var(--duration-fast) var(--ease);
 }
 
-select:hover,
-.sort-select:hover,
-.setting-select:hover,
-.hub-select:hover {
+select:hover {
   background-color: var(--bg-control);
+  box-shadow: inset 0 0 0 1px var(--border-default);
   background-image:
     linear-gradient(45deg, transparent 50%, var(--text-secondary) 50%),
     linear-gradient(135deg, var(--text-secondary) 50%, transparent 50%);
 }
 
-select:focus-visible,
-.sort-select:focus-visible,
-.setting-select:focus-visible,
-.hub-select:focus-visible {
+select:focus-visible {
   box-shadow: inset 0 0 0 2px var(--accent-primary);
 }
 
@@ -342,20 +335,20 @@ textarea:focus {
   gap: var(--space-2);
   height: var(--control-h-md);
   padding: 0 var(--space-4);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-full);
   font-size: var(--text-base);
-  font-weight: var(--font-bold);
+  font-weight: var(--font-semibold);
   white-space: nowrap;
   cursor: pointer;
   transition:
-    background-color var(--duration-fast) var(--ease),
-    transform var(--duration-fast) var(--ease),
-    box-shadow var(--duration-fast) var(--ease);
+    background-color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-spring-snappy),
+    box-shadow var(--duration-fast) var(--ease-out);
   user-select: none;
 }
 
 .btn:active {
-  transform: scale(0.97);
+  transform: scale(0.96);
 }
 
 .btn-primary {
@@ -366,12 +359,12 @@ textarea:focus {
   box-shadow: none;
 }
 
-.btn-primary:hover {
-  background: var(--accent-primary-hover);
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-gradient-hover);
 }
 
-.btn-primary:active {
-  background: var(--accent-primary-active);
+.btn-primary:active:not(:disabled) {
+  background: var(--accent-gradient-active);
 }
 
 .btn-secondary {
@@ -417,6 +410,45 @@ input[type='radio']:checked {
 
 input[type='radio']:disabled {
   opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ── 范围滑块（Range Slider）──────────────────────── */
+input[type='range'] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--bg-active);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease);
+}
+
+input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-full);
+  background: var(--text-primary);
+  box-shadow: var(--surface-outline);
+  transition:
+    transform var(--duration-fast) var(--ease),
+    background-color var(--duration-fast) var(--ease);
+}
+
+input[type='range']::-webkit-slider-thumb:hover {
+  transform: scale(1.08);
+}
+
+input[type='range']:active::-webkit-slider-thumb {
+  transform: scale(0.96);
+  background: var(--accent-primary);
+}
+
+input[type='range']:disabled {
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
@@ -514,9 +546,10 @@ input[type='radio']:disabled {
 
 
 /* ============================================================
-   Page shell — 所有使用 PageHeader 的页面共用，不要在页面里重复定义
+   Page shell — 全屏贯通舞台：滚动内容可真实穿过顶部悬浮导航后方
    ============================================================ */
 .b2-page {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -529,10 +562,17 @@ input[type='radio']:disabled {
   min-height: 0;
   min-width: 0;
   overflow: auto;
-  padding: var(--space-page-y) var(--space-page-x);
+  padding: var(--space-page-y) var(--space-page-x) var(--spatial-bottom-clearance);
   display: flex;
   flex-direction: column;
   gap: var(--space-section);
+}
+
+/* 含内部独立滚动区（如 ResourceDisplay / OnlineHubView）的页面主体，由内部容器自行承接全屏穿透 */
+.b2-page-body.has-inner-scroll {
+  padding: 0;
+  overflow: hidden;
+  gap: 0;
 }
 
 /* 折叠标题（details > summary）：统一用细箭头代替浏览器默认的 ▶，并给出悬停反馈。
@@ -605,14 +645,24 @@ details > summary:hover {
   min-width: 0;
 }
 
-/* 表单页（设置、游戏设置）限制可读宽度，左缘仍与页头对齐 */
+/* 表单页（设置、游戏设置）：与全站页头共用 --space-page-x 左右安全基准线，避免宽屏左右黑洞 */
 .b2-page-body.is-form {
-  max-width: calc(880px + 2 * var(--space-page-x));
+  width: 100%;
+  max-width: none;
+}
+
+.b2-page-body.is-form > * {
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
 }
 
 @media (max-width: 800px) {
   .b2-page-body {
-    padding: var(--space-4);
+    padding: var(--space-3) var(--space-4) var(--spatial-bottom-clearance);
+  }
+  .b2-page-body.has-inner-scroll {
+    padding: 0;
   }
 }
 

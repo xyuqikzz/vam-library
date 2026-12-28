@@ -1,0 +1,163 @@
+/* Obsidian materials. Content is opaque; only navigation, menus and dialogs sample the scene. */
+:root {
+  color-scheme: dark;
+  --bg-base: #0c0d0f;
+  --bg-surface: #141517;
+  --bg-elevated: #1d1e20;
+  --bg-hover: #27282b;
+  --bg-active: #343538;
+  --bg-control: rgb(255 255 255 / 9%);
+  --bg-control-hover: rgb(255 255 255 / 15%);
+  --bg-input: rgb(255 255 255 / 6%);
+  --bg-overlay: rgb(4 4 6 / 38%);
+  --text-primary: #f4f3f2;
+  --text-secondary: #bcbab9;
+  --text-tertiary: #969493;
+  --border-subtle: rgb(255 255 255 / 8%);
+  --border-control: rgb(255 255 255 / 17%);
+  --radius-control: 9px;
+  --radius-control-sm: 7px;
+  --radius-segment-item: 7px;
+  --radius-panel: 14px;
+  --radius-island: 20px;
+  --radius-card: 14px;
+  --duration-fast: 140ms;
+  --duration-base: 210ms;
+  --font-family: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', system-ui, sans-serif;
+  --obsidian-tint: 19 20 22;
+  --surface-edge: rgb(255 255 255 / 15%);
+  --surface-shade: rgb(0 0 0 / 26%);
+  --surface-opacity: 92%;
+  --surface-backdrop: blur(8px);
+  --surface-outline: inset 0 0 0 1px var(--surface-edge);
+  --surface-shadow: var(--surface-outline), 0 6px 20px var(--surface-shade);
+  --obsidian-selected: rgb(248 248 248 / 13%);
+  --obsidian-icon-ink: #e2e1df;
+  --obsidian-icon-surface: rgb(250 250 250 / 9%);
+  --material-window: var(--bg-base);
+  --material-content: var(--bg-elevated);
+  --material-chrome: var(--bg-base);
+  --material-floating: rgb(var(--obsidian-tint) / var(--surface-opacity));
+  --material-chip: var(--bg-hover);
+  --material-on-image: rgb(27 28 30 / max(90%, var(--surface-opacity)));
+  --hairline-panel: inset 0 0 0 1px var(--border-subtle);
+  --hairline-control: inset 0 0 0 1px var(--border-control);
+  --radius-shell: 14px;
+  --button-primary-shadow: inset 0 1px 0 var(--border-control);
+  --ease-spring-snappy: var(--physical-spring, cubic-bezier(0.22, 1.06, 0.32, 1));
+  --ease-spring-gentle: var(--physical-spring, cubic-bezier(0.22, 1.03, 0.32, 1));
+  --palette-width: clamp(640px, 62vw, 920px);
+  --palette-height: min(72dvh, 580px);
+  --control-row: 42px;
+  --optical-play: 0.6px;
+  --spring-stiffness: 360;
+  --spring-damping: 36;
+  --spring-mass: 1;
+}
+:root.light-theme {
+  color-scheme: light;
+  --bg-base: #e5e4e2;
+  --bg-surface: #f2f1ef;
+  --bg-elevated: #fbfaf8;
+  --bg-hover: #e9e8e5;
+  --bg-active: #deddda;
+  --bg-overlay: rgb(25 24 23 / 24%);
+  --bg-control: rgb(24 23 22 / 7%);
+  --bg-input: rgb(24 23 22 / 5%);
+  --bg-control-hover: rgb(24 23 22 / 12%);
+  --border-subtle: rgb(24 23 22 / 10%);
+  --border-control: rgb(24 23 22 / 23%);
+  --text-primary: #242423;
+  --text-secondary: #52504f;
+  --text-tertiary: #65625f;
+  --color-warning: #86500c;
+  --color-warning-ink: #ffffff;
+  --obsidian-tint: 249 248 246;
+  --surface-edge: rgb(38 38 40 / 17%);
+  --surface-shade: rgb(36 32 29 / 14%);
+  --obsidian-selected: rgb(44 41 38 / 10%);
+  --obsidian-icon-ink: #4a4846;
+  --obsidian-icon-surface: rgb(31 30 27 / 8%);
+}
+svg[data-icon='play'] > g {
+  translate: var(--optical-play) 0;
+}
+#app .list-row.selected {
+  background: var(--obsidian-selected);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+#app .app-layout {
+  border-radius: 0;
+  box-shadow: none;
+}
+#app .app-titlebar {
+  background: var(--material-chrome);
+  border-bottom: 1px solid var(--border-subtle);
+}
+#app .brand-badge {
+  border-radius: var(--radius-xs);
+}
+#app .page-header {
+  background: var(--bg-surface);
+}
+#app .stat-value,
+#app .summary-value,
+.pagination-info {
+  font-variant-numeric: tabular-nums;
+}
+#app .app-sidebar .dock-tab.active {
+  background: var(--obsidian-selected);
+  color: var(--text-primary);
+}
+/* Only floating surfaces sample the content underneath. */
+:root[data-material-level='ultra'] {
+  --surface-opacity: 84%;
+  --surface-backdrop: blur(16px);
+}
+:root[data-material-level='performance'] {
+  --surface-opacity: 97%;
+  --surface-backdrop: none;
+}
+:root[data-material-level='reduced'] {
+  --surface-opacity: 100%;
+  --surface-backdrop: none;
+}
+@supports not (backdrop-filter: blur(1px)) {
+  :root:root { --surface-opacity: 100%; --surface-backdrop: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root:root { --surface-opacity: 100%; --surface-backdrop: none; }
+}
+:root[data-motion-level='performance'] :is(.motion-tilt, .motion-magnetic, .motion-marquee),
+:root[data-motion-level='reduced'] .motion-scroll-reveal {
+  transform: none;
+  opacity: 1;
+}
+:root[data-motion-level='reduced'] *,
+:root[data-motion-level='reduced'] *::before,
+:root[data-motion-level='reduced'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+:root[data-window-inactive] *,
+:root[data-window-inactive] *::after,
+:root[data-window-inactive] *::before {
+  animation-play-state: paused !important;
+}
+@media (forced-colors: active) {
+  .obsidian-surface,
+  .obsidian-chip {
+    backdrop-filter: none;
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+  }
+  :is([aria-selected='true'], [aria-checked='true'], .dock-tab.active) {
+    outline: 1px solid Highlight;
+  }
+  :focus-visible {
+    outline: 2px solid Highlight !important;
+  }
+}

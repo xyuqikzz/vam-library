@@ -3,6 +3,7 @@ import PackageCard from '@/components/packages/PackageCard.vue'
 import PackageDetails from '@/components/packages/PackageDetails.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiSegmented from '@/components/ui/UiSegmented.vue'
+import UiSelect from '@/components/ui/UiSelect.vue'
 import UiMenu from '@/components/ui/UiMenu.vue'
 import UiCheckbox from '@/components/ui/UiCheckbox.vue'
 import { resourceColor, resourceThumbnail, resourceVersion } from '@/utils/resourcePresentation'
@@ -43,6 +44,7 @@ const props = withDefaults(
     emptyIcon?: string
     showQuickDelete?: boolean
     hideControls?: boolean
+    previewList?: boolean
     missingCounts?: Record<string, number>
     organizing?: boolean
     /** Short status tags per package id, e.g. problems found by the cleanup check. */
@@ -186,6 +188,16 @@ function resourceTypeLabel(type: string): string {
   return translated !== key ? translated : type
 }
 
+const previewId = ref('')
+const previewItem = computed(() => paginatedPackages.value.find(pkg => pkg.id === previewId.value) ?? paginatedPackages.value[0])
+function stepPreview(event: KeyboardEvent, pkg: PackageDisplayItem) {
+  if (!props.previewList || !['ArrowUp', 'ArrowDown'].includes(event.key)) return
+  const buttons = (event.currentTarget as HTMLElement).closest('.resource-list')?.querySelectorAll<HTMLElement>('.list-open')
+  if (!buttons?.length) return
+  event.preventDefault()
+  const i = paginatedPackages.value.indexOf(pkg) + (event.key === 'ArrowUp' ? -1 : 1)
+  buttons[Math.min(buttons.length - 1, Math.max(0, i))].focus()
+}
 const detailsExpanded = ref(false)
 const viewOptions = computed(() => [
  { value: 'large-card', label: t('packages.cardView'), icon: 'grid' as const },
@@ -227,7 +239,7 @@ defineExpose({ selectPackage, openDetails })
           <div class="resource-content-scrollable">
             <div
               v-if="viewMode !== 'list'"
-              class="package-grid resource-grid"
+              class="package-grid resource-grid stagger-grid"
               :class="{ 'landscape-grid': viewMode === 'small-card' }"
             >
               <div v-for="pkg in paginatedPackages" :key="pkg.id" class="package-cell">
@@ -285,7 +297,8 @@ defineExpose({ selectPackage, openDetails })
                 v-for="pkg in paginatedPackages"
                 :key="pkg.id"
                 class="list-row"
-                :class="{ selected: selectedPackage?.id === pkg.id }"
+                :class="{ selected: selectedPackage?.id === pkg.id || (previewList && !organizing && previewItem?.id === pkg.id) }"
+                @pointerenter="previewList && (previewId = pkg.id)"
                 role="row"
                 @contextmenu.prevent="openCardMenu(pkg, $event)"
               >
@@ -300,7 +313,8 @@ defineExpose({ selectPackage, openDetails })
                   <button
                     type="button"
                     class="list-open"
-                    @keydown="packageShortcut($event, pkg)"
+                    @focus="previewId = pkg.id"
+                    @keydown="stepPreview($event, pkg); packageShortcut($event, pkg)"
                     @click="openDetails(pkg)"
                     @dblclick="openDetails(pkg)"
                     @keydown.space.prevent="openDetails(pkg)"
@@ -350,6 +364,17 @@ defineExpose({ selectPackage, openDetails })
               </div>
             </div>
           </div>
+          <aside v-if="previewList && viewMode === 'list' && !organizing && previewItem" class="list-preview" :aria-label="t('obsidian.preview')">
+            <div class="list-preview-art">
+              <img v-if="thumbnails[previewItem.id]" data-resource-preview :src="thumbnails[previewItem.id] || undefined" :alt="previewItem.name" />
+              <span v-else>{{ resourceTypeLabel(previewItem.resource_types[0] || 'other') }}</span>
+            </div>
+            <div class="list-preview-copy"><h2>{{ previewItem.name }}</h2><p>{{ previewItem.creator }} · {{ resourceVersion(previewItem) }}</p>
+              <dl><div><dt>{{ t('packages.size') }}</dt><dd>{{ formatSize(previewItem.size_bytes) }}</dd></div>
+                <div><dt>{{ t('packages.deps') }}</dt><dd>{{ previewItem.dependency_count }}</dd></div></dl>
+              <UiButton variant="secondary" @click="openDetails(previewItem)">{{ t('obsidian.details') }}</UiButton>
+            </div>
+          </aside>
         </div>
         <div v-else class="empty-wrapper">
           <EmptyState :icon="emptyIcon" :title="emptyTitle" :description="emptyDescription">
@@ -362,19 +387,22 @@ defineExpose({ selectPackage, openDetails })
           :page-ids="paginatedPackages.map(p => p.id)"
           :available-tags="availableTags"
         />
-        <div v-if="packages.length" class="pagination-bar">
+        <nav
+          v-if="packages.length"
+          :aria-label="t('gameContent.pagination')"
+          class="pagination-bar floating-pagination obsidian-surface"
+        >
           <span class="pagination-info">{{ paginationInfo }}</span>
           <div class="pagination-controls">
-            <select
-              v-model.number="pageSize"
+            <UiSelect
+              :model-value="String(pageSize)"
+              size="sm"
+              placement="bottom-end"
               :aria-label="t('ui.perPageLabel')"
               class="page-size-select"
-              @change="currentPage = 1"
-            >
-              <option v-for="size in pageSizes" :key="size" :value="size">
-                {{ t('ui.perPage', { count: size }) }}
-              </option>
-            </select>
+              :options="pageSizes.map((size) => ({ value: String(size), label: t('ui.perPage', { count: size }) }))"
+              @update:model-value="pageSize = Number($event); currentPage = 1"
+            />
             <UiButton
               size="sm"
               variant="ghost"
@@ -413,7 +441,7 @@ defineExpose({ selectPackage, openDetails })
               @click="currentPage = totalPages"
             />
           </div>
-        </div>
+        </nav>
       </slot>
     </div>
     <PackageDetails v-if="selectedPackage" ref="packageDetails" :key="selectedPackage.id"
@@ -443,12 +471,13 @@ defineExpose({ selectPackage, openDetails })
   overflow: hidden;
 }
 .resource-browser {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 .view-controls {
   display: flex;
@@ -465,8 +494,9 @@ defineExpose({ selectPackage, openDetails })
 }
 .result-count,
 .pagination-info {
-  font-size: var(--text-sm);
-  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
 }
 .resource-content-area {
   flex: 1;
@@ -478,7 +508,7 @@ defineExpose({ selectPackage, openDetails })
   overflow: auto;
   min-height: 0;
   min-width: 0;
-  padding: var(--space-1);
+  padding: var(--resource-scroll-top, var(--space-1)) var(--space-1) var(--spatial-bottom-clearance);
 }
 
 .package-cell {
@@ -509,9 +539,10 @@ defineExpose({ selectPackage, openDetails })
   padding: 0 var(--space-2);
   border-radius: var(--radius-full);
   font-size: var(--text-xs);
-  font-weight: var(--font-bold);
+  font-weight: var(--font-medium);
   white-space: nowrap;
-  background: var(--bg-on-image);
+  background: var(--material-chip);
+  box-shadow: var(--surface-outline);
   color: var(--text-primary);
 }
 .status-tag.error {
@@ -527,7 +558,13 @@ defineExpose({ selectPackage, openDetails })
   bottom: 58px;
   left: 8px;
   z-index: 4;
-  background: var(--bg-on-image);
+  background: var(--material-on-image);
+  color: var(--card-scrim-text);
+  box-shadow: none;
+}
+.cleanup-unprotect:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--material-on-image) 88%, var(--card-scrim-text));
+  color: var(--card-scrim-text);
 }
 .list-header,
 .list-row {
@@ -539,15 +576,16 @@ defineExpose({ selectPackage, openDetails })
 }
 .list-header {
   height: 36px;
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-3);
   font-size: var(--text-xs);
   color: var(--text-tertiary);
 }
 .list-row {
-  min-height: 52px;
-  border-radius: var(--radius-sm);
+  min-height: 54px;
+  border-radius: var(--radius-control);
   font-size: var(--text-sm);
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-3);
+  transition: background-color var(--duration-fast) var(--ease-out);
 }
 .list-row + .list-row {
   border-top: 1px solid var(--border-subtle);
@@ -557,7 +595,7 @@ defineExpose({ selectPackage, openDetails })
 }
 .list-row.selected {
   background: var(--accent-subtle);
-  box-shadow: inset 3px 0 var(--accent-primary);
+  box-shadow: inset 0 0 0 1px var(--border-accent);
 }
 .list-package,
 .list-open {
@@ -600,14 +638,6 @@ defineExpose({ selectPackage, openDetails })
 .warning {
   color: var(--color-warning);
 }
-.pagination-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  padding: var(--space-1);
-}
 .pagination-controls {
   display: flex;
   align-items: center;
@@ -616,21 +646,19 @@ defineExpose({ selectPackage, openDetails })
 }
 /* 与旁边 32 高的翻页按钮同高 */
 .page-size-select {
-  height: var(--control-h-sm);
   min-width: 96px;
   margin-right: var(--space-2);
-  padding: 0 28px 0 var(--space-3);
-  border: none;
-  border-radius: var(--radius-control-sm);
-  font-size: var(--text-sm);
-  background-position:
-    right 16px center,
-    right 12px center;
+}
+.page-size-select :deep(.ui-select-trigger) {
+  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
 }
 .pagination-controls > span {
   min-width: 48px;
   text-align: center;
-  color: var(--text-secondary);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 .empty-wrapper {
@@ -638,6 +666,7 @@ defineExpose({ selectPackage, openDetails })
   min-height: 0;
   overflow: auto;
   display: flex;
+  padding-top: var(--resource-scroll-top, 0px);
 }
 .empty-wrapper > :deep(.empty-state) {
   margin: auto;
@@ -647,4 +676,14 @@ defineExpose({ selectPackage, openDetails })
     flex-direction: column;
   }
 }
+.list-preview { align-self: flex-start; width: clamp(240px, 25%, 360px); margin-left: var(--space-grid); background: var(--material-content); border-radius: var(--radius-panel); box-shadow: var(--hairline-panel); overflow: auto; max-height: calc(100% - var(--spatial-bottom-clearance)); }
+.list-preview-art { display: grid; place-items: center; aspect-ratio: 3 / 2; background: var(--bg-base); color: var(--text-secondary); }
+.list-preview-art img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.list-preview-copy { display: grid; justify-items: start; gap: var(--space-3); padding: var(--space-panel); overflow-wrap: anywhere; }
+.list-preview-copy h2, .list-preview-copy p, .list-preview-copy dl, .list-preview-copy dd { margin: 0; }
+.list-preview-copy h2 { font-size: var(--text-xl); }
+.list-preview-copy p, .list-preview-copy dt { color: var(--text-secondary); }
+.list-preview-copy dl { width: 100%; }
+.list-preview-copy dl div { display: flex; justify-content: space-between; padding-block: var(--space-2); border-bottom: 1px solid var(--border-subtle); }
+@media (max-width: 1250px) { .list-preview { display: none; } }
 </style>

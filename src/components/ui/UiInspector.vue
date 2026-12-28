@@ -70,7 +70,12 @@ onBeforeUnmount(() => deactivate(true))
 </script>
 
 <template>
-  <aside ref="panel" class="ui-inspector" :aria-label="label" tabindex="-1">
+  <aside
+    ref="panel"
+    class="ui-inspector obsidian-surface"
+    :aria-label="label"
+    tabindex="-1"
+  >
     <header v-if="title" class="ui-inspector-header">
       <h2 class="ui-inspector-title">{{ title }}</h2>
     </header>
@@ -104,8 +109,6 @@ onBeforeUnmount(() => deactivate(true))
   flex-direction: column;
   overflow: hidden;
   border-radius: var(--radius-shell);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-lg);
 }
 .ui-inspector-header {
   flex-shrink: 0;
@@ -132,7 +135,12 @@ onBeforeUnmount(() => deactivate(true))
   gap: var(--space-item);
 }
 .ui-inspector-controls .ui-inspector-close {
-  background: var(--bg-on-image);
+  background: var(--material-on-image);
+  color: var(--card-scrim-text);
+  box-shadow: none;
+}
+.ui-inspector-controls .ui-inspector-close:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--material-on-image) 88%, var(--card-scrim-text));
 }
 .ui-inspector-controls.has-title {
   top: var(--space-panel);

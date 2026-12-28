@@ -81,7 +81,7 @@
             v-for="mode in modes"
             :key="mode.id"
             type="button"
-            :class="['mode-card', { selected: selectedMode === mode.id }]"
+            :class="['mode-card', 'motion-hover-lift', { selected: selectedMode === mode.id }]"
             :aria-pressed="selectedMode === mode.id"
             @click="selectedMode = mode.id"
           >
@@ -677,7 +677,7 @@ function fileName(path: string) { return path.split(/[\\/]/).pop() || path }
 }
 
 .step.active .step-number {
-  background: var(--accent-primary);
+  background: var(--accent-fill);
   color: var(--accent-ink);
 }
 .step.completed .step-number {
@@ -737,19 +737,17 @@ function fileName(path: string) { return path.split(/[\\/]/).pop() || path }
   padding: var(--space-panel);
   background: var(--bg-elevated);
   border: none;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--hairline-panel);
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition:
-    transform var(--duration-base) var(--ease),
-    box-shadow var(--duration-base) var(--ease),
-    border-color var(--duration-base) var(--ease);
 }
 
 .mode-card:hover {
   background: var(--bg-hover);
+  box-shadow: var(--hairline-control);
 }
 .mode-card:focus-visible {
   outline: none;

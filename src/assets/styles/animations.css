@@ -1,52 +1,134 @@
 /* ============================================================
-   VAM Library Design System — Animations & Transitions v3
-   风格：克制、流畅、macOS 原生感
+   VAM Library Design System — iOS 27 高性能动效系统 v4
+   严格遵循：微交互 100-200ms、过渡 200-300ms、仅动 transform / opacity
+   涵盖 16 种动效：Spotlight / Scroll Reveal / Border Beam / Magnetic /
+   滚动叙事 / 3D Tilt / Text Scramble / 流光扫过 / 视差滚动 / Count Up /
+   Hover Lift / 打字机 / Stagger / Marquee / Spring / Ease Out
    ============================================================ */
 
-/* ── Keyframes ───────────────────────────────────────────────── */
+/* ── 基础关键帧（全部仅动 transform / opacity）──────────────── */
 @keyframes fadeIn {
-  from { opacity: 0; }
-  to   { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes fadeOut {
-  from { opacity: 1; }
-  to   { opacity: 0; }
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
 }
 
 @keyframes slideInUp {
-  from { opacity: 0; transform: translateY(8px); }
-  to   { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
 }
 
 @keyframes slideInLeft {
-  from { opacity: 0; transform: translateX(-12px); }
-  to   { opacity: 1; transform: translateX(0); }
+  from {
+    opacity: 0;
+    transform: translate3d(-10px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
 }
 
 @keyframes slideInRight {
-  from { opacity: 0; transform: translateX(12px); }
-  to   { opacity: 1; transform: translateX(0); }
+  from {
+    opacity: 0;
+    transform: translate3d(10px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
 }
 
 @keyframes scaleIn {
-  from { opacity: 0; transform: scale(0.95); }
-  to   { opacity: 1; transform: scale(1); }
+  from {
+    opacity: 0;
+    transform: scale3d(0.96, 0.96, 1);
+  }
+  to {
+    opacity: 1;
+    transform: scale3d(1, 1, 1);
+  }
 }
 
-@keyframes shimmer {
-  0%   { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
+/* 8. 流光扫过（仅用 transform 避免重绘） */
+@keyframes shimmerSweep {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+/* 3. Border Beam 边缘流光（仅用 transform: rotate 驱动） */
+@keyframes borderBeamSpin {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+/* 14. Marquee 跑马灯（溢出时悬停平滑往返展示完整标题） */
+@keyframes marqueeGlide {
+  0%,
+  12% {
+    transform: translate3d(0, 0, 0);
+  }
+  48%,
+  62% {
+    transform: translate3d(var(--marquee-shift, 0px), 0, 0);
+  }
+  92%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* 12. 打字机柔和光标 */
+@keyframes caretBlink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
 }
 
 @keyframes spin {
-  from { transform: rotate(0deg); }
-  to   { transform: rotate(360deg); }
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
-/* ── Utility Animation Classes ───────────────────────────────── */
+/* ── 16. Ease Out 通用进场工具类（<= 220ms）────────────────── */
 .animate-fadeIn {
-  animation: fadeIn var(--duration-base) var(--ease) both;
+  animation: fadeIn var(--duration-base) var(--ease-out) both;
 }
 
 .animate-slideInUp {
@@ -58,42 +140,144 @@
 }
 
 .animate-scaleIn {
-  animation: scaleIn var(--duration-base) var(--ease-out) both;
-}
-
-.animate-shimmer {
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    var(--bg-subtle) 50%,
-    transparent 100%
-  );
-  background-size: 200% 100%;
-  animation: shimmer 1.8s infinite linear;
+  animation: scaleIn var(--duration-base) var(--ease-spring-gentle) both;
 }
 
 .animate-spin {
-  animation: spin 1s linear infinite;
+  animation: spin 0.9s linear infinite;
 }
 
-/* ── Staggered Children ──────────────────────────────────────── */
-.stagger-children > * {
+/* ── 2. Scroll Reveal 滚动显示（240ms Ease Out）─────────────── */
+.motion-scroll-reveal {
+  opacity: 0;
+  transform: translate3d(0, 10px, 0);
+  transition:
+    opacity 240ms var(--ease-out) var(--reveal-delay, 0ms),
+    transform 240ms var(--ease-out) var(--reveal-delay, 0ms);
+}
+
+.motion-scroll-reveal.is-revealed {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+/* ── 4. Magnetic Button 磁吸按钮（160ms Spring 回弹）────────── */
+.motion-magnetic {
+  /* Move the visible content; the button's hit box stays in place. */
+  transition:
+    transform 160ms var(--ease-spring-snappy),
+    background-color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+  will-change: transform;
+}
+
+.motion-magnetic > :not(.ui-tooltip) { transform: translate3d(var(--mag-x, 0px), var(--mag-y, 0px), 0); transition: transform var(--duration-fast) var(--ease-spring-snappy); }
+
+/* ── 6. 3D Tilt 3D 倾斜 + 11. Hover Lift 悬停上浮 ──────────── */
+.motion-tilt {
+  transform: perspective(900px) rotateX(var(--tilt-rx, 0deg)) rotateY(var(--tilt-ry, 0deg)) translate3d(0, 0, 0);
+  transition:
+    transform 160ms var(--ease-out),
+    box-shadow 160ms var(--ease-out);
+  will-change: transform;
+}
+
+.motion-hover-lift {
+  transition:
+    transform 160ms var(--ease-out),
+    box-shadow 160ms var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out);
+}
+
+.motion-hover-lift:hover {
+  transform: translate3d(0, -3px, 0);
+  box-shadow: var(--shadow-md), var(--hairline-control);
+}
+
+.motion-tilt.motion-hover-lift:hover {
+  transform: perspective(900px) rotateX(var(--tilt-rx, 0deg)) rotateY(var(--tilt-ry, 0deg)) translate3d(0, -3px, 0);
+}
+
+/* ── 8. 流光扫过（骨架屏与加载占位）──────────────────────────── */
+.motion-shimmer,
+.animate-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.motion-shimmer::after,
+.animate-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--shimmer-sheen);
+  transform: translate3d(-100%, 0, 0);
+  animation: shimmerSweep 1.35s var(--ease-out) infinite;
+  pointer-events: none;
+}
+
+/* ── 12. 打字机闪烁光标 ─────────────────────────────────────── */
+.motion-typewriter-caret {
+  display: inline-block;
+  width: 1.5px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -2px;
+  border-radius: var(--radius-full);
+  background: var(--accent-primary);
+  animation: caretBlink 0.7s step-end infinite;
+}
+
+/* ── 13. Stagger 错峰动画（前 12 项 20ms 步进，封顶 240ms）──── */
+.stagger-children > *,
+.stagger-grid > * {
   animation: slideInUp var(--duration-base) var(--ease-out) both;
 }
-.stagger-children > *:nth-child(1) { animation-delay: 0ms; }
-.stagger-children > *:nth-child(2) { animation-delay: 50ms; }
-.stagger-children > *:nth-child(3) { animation-delay: 100ms; }
-.stagger-children > *:nth-child(4) { animation-delay: 150ms; }
-.stagger-children > *:nth-child(5) { animation-delay: 200ms; }
-.stagger-children > *:nth-child(6) { animation-delay: 250ms; }
-.stagger-children > *:nth-child(7) { animation-delay: 300ms; }
-.stagger-children > *:nth-child(8) { animation-delay: 350ms; }
-.stagger-children > *:nth-child(n+9) { animation-delay: 400ms; }
 
-/* ── Vue Transition: fade ────────────────────────────────────── */
+.stagger-children > *:nth-child(1),
+.stagger-grid > *:nth-child(1) { animation-delay: 0ms; }
+.stagger-children > *:nth-child(2),
+.stagger-grid > *:nth-child(2) { animation-delay: 20ms; }
+.stagger-children > *:nth-child(3),
+.stagger-grid > *:nth-child(3) { animation-delay: 40ms; }
+.stagger-children > *:nth-child(4),
+.stagger-grid > *:nth-child(4) { animation-delay: 60ms; }
+.stagger-children > *:nth-child(5),
+.stagger-grid > *:nth-child(5) { animation-delay: 80ms; }
+.stagger-children > *:nth-child(6),
+.stagger-grid > *:nth-child(6) { animation-delay: 100ms; }
+.stagger-children > *:nth-child(7),
+.stagger-grid > *:nth-child(7) { animation-delay: 120ms; }
+.stagger-children > *:nth-child(8),
+.stagger-grid > *:nth-child(8) { animation-delay: 140ms; }
+.stagger-children > *:nth-child(9),
+.stagger-grid > *:nth-child(9) { animation-delay: 160ms; }
+.stagger-children > *:nth-child(10),
+.stagger-grid > *:nth-child(10) { animation-delay: 180ms; }
+.stagger-children > *:nth-child(11),
+.stagger-grid > *:nth-child(11) { animation-delay: 200ms; }
+.stagger-children > *:nth-child(n + 12),
+.stagger-grid > *:nth-child(n + 12) { animation-delay: 220ms; }
+
+/* ── 14. Marquee 跑马灯 ─────────────────────────────────────── */
+.motion-marquee {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.motion-marquee.is-marquee-active {
+  text-overflow: clip;
+  overflow: visible;
+  animation: marqueeGlide var(--marquee-duration, 3.2s) linear infinite;
+}
+
+/* ── 15. Spring 弹性与 Vue Transition 过渡（<= 280ms）───────── */
 .fade-enter-active,
 .fade-leave-active {
-  transition: opacity var(--duration-fast) var(--ease);
+  transition: opacity var(--duration-fast) var(--ease-out);
 }
 
 .fade-enter-from,
@@ -101,110 +285,125 @@
   opacity: 0;
 }
 
-/* ── Vue Transition: slide ───────────────────────────────────── */
+.page-fade-enter-active {
+  transition:
+    opacity var(--duration-base) var(--ease-out),
+    transform var(--duration-base) var(--ease-out);
+}
+
+.page-fade-leave-active {
+  transition: opacity var(--duration-instant) var(--ease-out);
+}
+
+.page-fade-enter-from {
+  opacity: 0;
+  transform: translate3d(0, 6px, 0);
+}
+
+.page-fade-leave-to {
+  opacity: 0;
+}
+
 .slide-enter-active,
 .slide-leave-active {
   transition:
-    opacity var(--duration-base) var(--ease),
-    transform var(--duration-base) var(--ease);
+    opacity var(--duration-base) var(--ease-out),
+    transform var(--duration-base) var(--ease-out);
 }
 
 .slide-enter-from {
   opacity: 0;
-  transform: translateY(8px);
+  transform: translate3d(0, 8px, 0);
 }
 
 .slide-leave-to {
   opacity: 0;
-  transform: translateY(-8px);
+  transform: translate3d(0, -6px, 0);
 }
 
-/* ── Vue Transition: slide-left ──────────────────────────────── */
 .slide-left-enter-active,
 .slide-left-leave-active {
   transition:
-    opacity var(--duration-base) var(--ease),
-    transform var(--duration-base) var(--ease);
+    opacity var(--duration-base) var(--ease-out),
+    transform var(--duration-base) var(--ease-out);
 }
 
 .slide-left-enter-from {
   opacity: 0;
-  transform: translateX(-12px);
+  transform: translate3d(-10px, 0, 0);
 }
 
 .slide-left-leave-to {
   opacity: 0;
-  transform: translateX(12px);
+  transform: translate3d(10px, 0, 0);
 }
 
-/* ── Vue Transition: scale ───────────────────────────────────── */
-.scale-enter-active,
+.scale-enter-active {
+  transition:
+    opacity var(--duration-base) var(--ease-out),
+    transform var(--duration-base) var(--ease-spring-gentle);
+}
+
 .scale-leave-active {
   transition:
-    opacity var(--duration-base) var(--ease),
-    transform var(--duration-base) var(--ease);
+    opacity var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
 }
 
-.scale-enter-from {
-  opacity: 0;
-  transform: scale(0.95);
-}
-
+.scale-enter-from,
 .scale-leave-to {
   opacity: 0;
-  transform: scale(0.95);
+  transform: scale3d(0.95, 0.95, 1);
 }
 
-/* ── Vue Transition: scale-bounce ─────────────────────────── */
 .scale-bounce-enter-active {
   transition:
-    opacity var(--duration-slow) var(--ease),
-    transform var(--duration-slow) var(--ease-bounce);
+    opacity var(--duration-base) var(--ease-out),
+    transform var(--duration-slow) var(--ease-spring-snappy);
 }
 
 .scale-bounce-leave-active {
   transition:
-    opacity var(--duration-fast) var(--ease),
-    transform var(--duration-fast) var(--ease);
+    opacity var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
 }
 
 .scale-bounce-enter-from {
   opacity: 0;
-  transform: scale(0.92);
+  transform: scale3d(0.92, 0.92, 1);
 }
 
 .scale-bounce-leave-to {
   opacity: 0;
-  transform: scale(0.96);
+  transform: scale3d(0.96, 0.96, 1);
 }
 
-/* ── Vue Transition: modal ───────────────────────────────────── */
+/* 弹窗 Spring 弹性展开 */
 .modal-enter-active {
   transition:
-    opacity var(--duration-base) var(--ease),
-    transform var(--duration-slow) var(--ease-bounce);
+    opacity var(--duration-base) var(--ease-out),
+    transform var(--duration-slow) var(--ease-spring-snappy);
 }
 
 .modal-leave-active {
   transition:
-    opacity var(--duration-fast) var(--ease),
-    transform var(--duration-fast) var(--ease);
+    opacity var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
 }
 
 .modal-enter-from {
   opacity: 0;
-  transform: scale(0.95) translateY(6px);
+  transform: scale3d(0.94, 0.94, 1) translate3d(0, 8px, 0);
 }
 
 .modal-leave-to {
   opacity: 0;
-  transform: scale(0.97) translateY(4px);
+  transform: scale3d(0.97, 0.97, 1) translate3d(0, 4px, 0);
 }
 
-/* ── Vue Transition: overlay ─────────────────────────────────── */
 .overlay-enter-active,
 .overlay-leave-active {
-  transition: opacity var(--duration-base) var(--ease);
+  transition: opacity var(--duration-fast) var(--ease-out);
 }
 
 .overlay-enter-from,
@@ -212,15 +411,31 @@
   opacity: 0;
 }
 
-/* ── Interactive Press Feedback ──────────────────────────────── */
+/* ── 按压弹性反馈 ────────────────────────────────────────────── */
 .press-feedback {
-  transition: transform var(--duration-fast) var(--ease);
+  transition: transform var(--duration-instant) var(--ease-spring-snappy);
 }
 
 .press-feedback:active {
-  transform: scale(0.98);
+  transform: scale3d(0.97, 0.97, 1);
 }
 
 .press-feedback-strong:active {
-  transform: scale(0.95);
+  transform: scale3d(0.94, 0.94, 1);
+}
+
+/* ── 无障碍减少动态效果降级 ─────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .motion-scroll-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+  }
 }

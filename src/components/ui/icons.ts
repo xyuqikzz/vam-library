@@ -39,5 +39,10 @@ export const icons = {
   clock: 'M22 12A10 10 0 1 1 2 12a10 10 0 0 1 20 0ZM12 6v6l4 2',
   plus: 'M12 4v16M4 12h16',
   tag: 'M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82ZM7 7h.01',
+  sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41',
+  moon: 'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z',
+  'win-minimize': 'M5 12h14',
+  'win-maximize': 'M5 5h14v14H5z',
+  'win-restore': 'M8 8h11v11H8zM5 16V5h11',
 } as const
 export type IconName = keyof typeof icons

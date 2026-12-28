@@ -115,14 +115,14 @@ async function openSettings() {
     <p class="target-path">{{ t('ingestion.target') }}: {{ targetDir || t('ingestion.noGame') }}</p>
     <fieldset :disabled="navigating">
       <legend>{{ t('ingestion.rule') }}</legend>
-      <label class="choice-card" :class="{ selected: mode === 'flatten' }">
+      <label class="choice-card import-mode-option" :class="{ selected: mode === 'flatten' }">
         <input v-model="mode" type="radio" name="external-import-mode" value="flatten" />
         <span>
           {{ t('migration.modeFlatten') }}
           <small>{{ t('ingestion.ruleHelp.flatten') }}</small>
         </span>
       </label>
-      <label class="choice-card" :class="{ selected: mode === 'by_type' }">
+      <label class="choice-card import-mode-option" :class="{ selected: mode === 'by_type' }">
         <input v-model="mode" type="radio" name="external-import-mode" value="by_type" />
         <span>
           {{ t('migration.modeByType') }}
@@ -193,7 +193,7 @@ legend {
   font-weight: var(--font-bold);
   margin-bottom: var(--space-2);
 }
-label {
+.import-mode-option {
   display: flex;
   gap: var(--space-3);
   align-items: center;
@@ -205,10 +205,10 @@ label {
   font-weight: var(--font-bold);
   transition: background var(--duration-fast) var(--ease);
 }
-label:hover {
+.import-mode-option:hover {
   background: var(--bg-control);
 }
-label.selected {
+.import-mode-option.selected {
   background: var(--accent-subtle);
   box-shadow: inset 0 0 0 1.5px var(--accent-primary);
 }

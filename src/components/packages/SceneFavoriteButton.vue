@@ -25,9 +25,15 @@ const { t } = useI18n()
 
 <style scoped>
 .ui-button.scene-favorite-action {
-  background: var(--bg-on-image);
+  background: var(--material-on-image);
+  color: var(--card-scrim-text);
 }
-.scene-favorite-action.is-favorite {
+.ui-button.scene-favorite-action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--material-on-image) 88%, var(--card-scrim-text));
+  color: var(--card-scrim-text);
+}
+.scene-favorite-action.is-favorite,
+.ui-button.scene-favorite-action.is-favorite:hover:not(:disabled) {
   color: var(--accent-primary);
 }
 .is-favorite :deep(svg) {

@@ -88,9 +88,17 @@ defineExpose({ focus: () => input.value?.focus(), select: () => input.value?.sel
   height: var(--control-h-lg);
   border-radius: var(--radius-control);
   background: var(--bg-input);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
   padding: 0 var(--space-4);
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease);
+}
+.ui-input-shell:hover {
+  box-shadow: inset 0 0 0 1px var(--border-default);
 }
 .ui-input-shell:focus-within {
+  background: var(--bg-elevated);
   box-shadow: inset 0 0 0 2px var(--accent-primary);
 }
 .ui-input-shell input {
@@ -108,7 +116,10 @@ defineExpose({ focus: () => input.value?.focus(), select: () => input.value?.sel
 .ui-input-shell input::placeholder {
   color: var(--text-tertiary);
 }
-.is-search .ui-input-shell,
+.is-search .ui-input-shell {
+  height: var(--control-h-md);
+  border-radius: var(--radius-full);
+}
 .is-md .ui-input-shell {
   height: var(--control-h-md);
 }
@@ -116,14 +127,16 @@ defineExpose({ focus: () => input.value?.focus(), select: () => input.value?.sel
   color: var(--text-tertiary);
   flex-shrink: 0;
 }
-kbd {
-  padding: 0 8px;
+.ui-input-shell kbd {
+  padding: 0 var(--space-2);
   display: grid;
   place-items: center;
-  height: 24px;
+  height: 22px;
   border-radius: var(--radius-xs);
   background: var(--bg-control);
-  color: var(--text-tertiary);
+  box-shadow: var(--hairline-keycap);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
   font-size: var(--text-xs);
   white-space: nowrap;
 }

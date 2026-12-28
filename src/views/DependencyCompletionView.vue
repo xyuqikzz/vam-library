@@ -98,9 +98,9 @@
 
       <section v-else class="stats-row">
         <div v-for="idx in 4" :key="idx" class="stat-skeleton glass-panel">
-          <div class="skeleton-line short"></div>
-          <div class="skeleton-line big"></div>
-          <div class="skeleton-line tiny"></div>
+          <div class="skeleton-line short motion-shimmer"></div>
+          <div class="skeleton-line big motion-shimmer"></div>
+          <div class="skeleton-line tiny motion-shimmer"></div>
         </div>
       </section>
 
@@ -820,7 +820,7 @@ function chunkArray<T>(list: T[], size: number) {
 /* 统计卡片 */
 .stats-row {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   gap: var(--space-4);
 }
 
@@ -1059,15 +1059,4 @@ function chunkArray<T>(list: T[], size: number) {
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 1200px) {
-  .stats-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 720px) {
-  .stats-row {
-    grid-template-columns: 1fr;
-  }
-}
 </style>

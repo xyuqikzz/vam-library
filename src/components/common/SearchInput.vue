@@ -89,7 +89,8 @@ defineExpose({
 }
 .search-clear {
   position: absolute;
-  right: 4px;
-  top: 4px;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
 }
 </style>

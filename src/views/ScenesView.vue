@@ -42,11 +42,16 @@
       >
         <template #actions>
           <div class="sort-dropdown">
-            <select v-model="sortBy" class="sort-select">
-              <option value="name">{{ t('packages.sortByName') }}</option>
-              <option value="size">{{ t('packages.sortBySize') }}</option>
-              <option value="creator">{{ t('packages.sortByCreator') }}</option>
-            </select>
+            <UiSelect
+              v-model="sortBy"
+              class="sort-select"
+              :aria-label="t('packages.sortByName')"
+              :options="[
+                { value: 'name', label: t('packages.sortByName') },
+                { value: 'size', label: t('packages.sortBySize') },
+                { value: 'creator', label: t('packages.sortByCreator') },
+              ]"
+            />
           </div>
           <UiButton
             :disabled="isScanning || !vamRootPath"
@@ -72,6 +77,7 @@ import PageHeader from '@/components/layout/PageHeader.vue'
 import Icon from '@/components/ui/Icon.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiChip from '@/components/ui/UiChip.vue'
+import UiSelect from '@/components/ui/UiSelect.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'

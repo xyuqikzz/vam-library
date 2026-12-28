@@ -1,5 +1,5 @@
 <template>
-  <div class="cleanup-toolbar" aria-live="polite">
+  <div class="cleanup-toolbar obsidian-surface" aria-live="polite">
     <div class="selection-actions">
       <UiButton
         :disabled="!pageIds.length || unavailable"
@@ -311,9 +311,8 @@ async function completed(batch: CleanupBatch) {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--space-item);
-  padding: var(--space-stack);
-  background: var(--bg-elevated);
-  border-radius: var(--radius-lg);
+  padding: var(--space-stack) var(--space-4);
+  border-radius: var(--radius-panel);
   flex-shrink: 0;
 }
 .selection-actions {

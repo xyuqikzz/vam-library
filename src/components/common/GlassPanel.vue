@@ -9,7 +9,8 @@
         class="collapse-toggle"
         :aria-label="isCollapsed ? t('ui.expand') : t('ui.collapse')"
         :aria-expanded="!isCollapsed"
-        variant="secondary"
+        variant="ghost"
+        size="sm"
         icon-only
       >
         <Icon :class="['collapse-icon', { rotated: isCollapsed }]" :size="16" name="outline-1" />
@@ -60,8 +61,8 @@ function toggleCollapse() {
   flex-shrink: 0;
   background: var(--bg-elevated);
   border: none;
-  border-radius: var(--radius-lg);
-  box-shadow: none;
+  border-radius: var(--radius-panel);
+  box-shadow: var(--hairline-panel);
   overflow: hidden;
 }
 
@@ -69,9 +70,9 @@ function toggleCollapse() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 52px;
+  min-height: 44px;
   box-sizing: border-box;
-  padding: var(--space-3) var(--space-panel);
+  padding: var(--space-2) var(--space-panel);
   border-bottom: 1px solid var(--border-subtle);
   cursor: default;
 }
@@ -91,9 +92,7 @@ function toggleCollapse() {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control-sm);
   color: var(--text-secondary);
   transition:
     color var(--duration-fast) var(--ease),
@@ -102,7 +101,7 @@ function toggleCollapse() {
 
 .collapse-toggle:hover {
   color: var(--text-primary);
-  background: var(--bg-hover);
+  background: var(--bg-ghost-hover);
 }
 
 .collapse-icon {

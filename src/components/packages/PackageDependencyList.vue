@@ -122,6 +122,12 @@ const failedImages = ref(new Set<string>())
 .dependency-status.owned { color: var(--color-success); }
 .dependency-status.missing, .dependency-status.lower-version { color: var(--color-warning); }
 .dependency-actions { display: flex; flex-direction: column; gap: var(--space-item); }
-.resolve-button { background: var(--color-warning); color: var(--color-warning-ink); }
-.resolve-button:hover:not(:disabled) { background: color-mix(in srgb, var(--color-warning), var(--bg-control-hover) 18%); }
+.resolve-button {
+  background: var(--color-warning);
+  box-shadow: none;
+  color: var(--color-warning-ink);
+}
+.resolve-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-warning) 88%, var(--color-warning-ink));
+}
 </style>

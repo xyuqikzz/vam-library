@@ -36,40 +36,34 @@
 
       <template v-else>
         <div v-if="activeTab === 'overview'" class="statistics-content">
-          <section class="stats-card glass-panel">
-            <h2 class="section-title">{{ $t('statsView.summary.title') }}</h2>
-            <div class="summary-grid">
-              <div class="summary-item">
-                <div class="summary-icon icon-green">
-                  <Icon :size="18" name="outline-47" />
-                </div>
-                <div>
-                  <span class="summary-label">{{ $t('statsView.summary.totalPackages') }}</span>
-                  <strong class="summary-value">{{ formatNumber(totalPackages) }}</strong>
-                </div>
+          <!-- iOS 27 一体式三联遥测总览横舱（聚光灯 + 数字递增） -->
+          <section v-scroll-reveal class="summary-strip" :aria-label="$t('statsView.summary.title')">
+            <div class="summary-cell">
+              <div class="summary-head">
+                <Icon :size="15" name="outline-47" />
+                <span class="summary-label">{{ $t('statsView.summary.totalPackages') }}</span>
               </div>
-              <div class="summary-item">
-                <div class="summary-icon icon-blue">
-                  <Icon :size="18" name="outline-48" />
-                </div>
-                <div>
-                  <span class="summary-label">{{ $t('statsView.summary.totalSize') }}</span>
-                  <strong class="summary-value highlight">{{ formatSize(totalSizeBytes) }}</strong>
-                </div>
+              <strong class="summary-value">{{ totalPackagesAnimated }}</strong>
+            </div>
+            <div class="summary-cell">
+              <div class="summary-head">
+                <Icon :size="15" name="outline-48" />
+                <span class="summary-label">{{ $t('statsView.summary.totalSize') }}</span>
               </div>
-              <div class="summary-item">
-                <div class="summary-icon icon-purple">
-                  <Icon :size="18" name="outline-49" />
-                </div>
-                <div>
-                  <span class="summary-label">{{ $t('statsView.summary.averageSize') }}</span>
-                  <strong class="summary-value">{{ formatSize(averageSizeBytes) }}</strong>
-                </div>
+              <strong class="summary-value highlight">{{ totalSizeAnimated }}</strong>
+            </div>
+            <div class="summary-cell">
+              <div class="summary-head">
+                <Icon :size="15" name="outline-49" />
+                <span class="summary-label">{{ $t('statsView.summary.averageSize') }}</span>
               </div>
+              <strong class="summary-value">{{ averageSizeAnimated }}</strong>
             </div>
           </section>
 
-          <section class="stats-card glass-panel">
+          <!-- 非对称遥测矩阵：左目录存储（宽），右健康诊断（窄） -->
+          <div class="stats-matrix">
+          <section v-scroll-reveal="{ delay: 40 }" class="stats-card glass-panel">
             <h2 class="section-title">{{ $t('statsView.storage.title') }}</h2>
             <div class="directory-table">
               <div class="directory-head">
@@ -126,6 +120,7 @@
               </div>
             </div>
           </section>
+          </div>
 
           <section class="stats-card glass-panel">
             <h2 class="section-title">{{ $t('statsView.category.title') }}</h2>
@@ -156,7 +151,7 @@
           </section>
         </div>
 
-        <div v-else class="statistics-content">
+        <div v-else class="statistics-content analysis-grid">
           <section class="stats-card glass-panel">
             <h2 class="section-title analysis-title">{{ $t('statsView.creators.title') }}</h2>
             <p class="section-description">
@@ -220,6 +215,7 @@ import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { invoke } from '@tauri-apps/api/core'
 import { useAppStore } from '@/stores/app'
+import { useCountUp, vScrollReveal } from '@/composables/useMotion'
 
 interface DirectoryRow {
   name: string
@@ -274,6 +270,9 @@ const categoryDefinitions: CategoryDefinition[] = [
 const totalPackages = computed(() => stats.value?.totalPackages ?? 0)
 const totalSizeBytes = computed(() => stats.value?.totalSizeBytes ?? 0)
 const averageSizeBytes = computed(() => stats.value?.averageSizeBytes ?? 0)
+const totalPackagesAnimated = useCountUp(() => totalPackages.value, (v) => formatNumber(Math.round(v)))
+const totalSizeAnimated = useCountUp(() => totalSizeBytes.value, (v) => formatSize(Math.max(0, v)))
+const averageSizeAnimated = useCountUp(() => averageSizeBytes.value, (v) => formatSize(Math.max(0, v)))
 
 const directoryRows = computed<DirectoryRow[]>(() =>
   (stats.value?.directoryRows || []).map(row => ({
@@ -432,15 +431,60 @@ function formatPercent(value: number): string {
 }
 
 .statistics-content {
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-5);
   min-height: 0;
+}
+
+.summary-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: var(--bg-elevated);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--hairline-panel);
+  overflow: hidden;
+}
+
+.summary-cell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+  min-width: 0;
+}
+
+.summary-cell + .summary-cell {
+  border-left: 1px solid var(--border-subtle);
+}
+
+.summary-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-tertiary);
+}
+
+.stats-matrix {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.analysis-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
 }
 
 .stats-card {
   padding: var(--space-5);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-panel);
+  background: var(--bg-elevated);
+  box-shadow: var(--hairline-panel);
 }
 
 .section-title {
@@ -460,50 +504,8 @@ function formatPercent(value: number): string {
   font-size: var(--text-xs);
 }
 
-.summary-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-3);
-}
-
-.summary-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 86px;
-  padding: var(--space-4);
-  border: none;
-  border-radius: var(--radius-sm);
-  background: var(--bg-subtle);
-}
-
-.summary-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-md);
-}
-
-.icon-green {
-  color: var(--color-success);
-  background: var(--color-success-bg);
-}
-
-.icon-blue {
-  color: var(--accent-secondary);
-  background: var(--color-info-bg);
-}
-
-.icon-purple {
-  color: var(--accent-primary);
-  background: var(--accent-muted);
-}
-
 .summary-label {
   display: block;
-  margin-bottom: var(--space-1);
   color: var(--text-tertiary);
   font-size: var(--text-xs);
 }
@@ -512,7 +514,9 @@ function formatPercent(value: number): string {
   display: block;
   color: var(--text-primary);
   font-size: var(--text-2xl);
+  font-weight: var(--font-semibold);
   font-variant-numeric: tabular-nums;
+  line-height: 1.15;
 }
 
 .summary-value.highlight {
@@ -588,7 +592,7 @@ function formatPercent(value: number): string {
   border-radius: var(--radius-full);
   background: conic-gradient(
     var(--color-error) 0 var(--health-angle),
-    var(--accent-muted) var(--health-angle) 360deg
+    var(--bg-control) var(--health-angle) 360deg
   );
 }
 
@@ -649,7 +653,7 @@ function formatPercent(value: number): string {
   height: 12px;
   overflow: hidden;
   border-radius: var(--radius-full);
-  background: var(--accent-muted);
+  background: var(--bg-control);
 }
 
 .fill,
@@ -737,6 +741,8 @@ function formatPercent(value: number): string {
 .rank-row,
 .size-row {
   min-height: 30px;
+  padding: 0 var(--space-2);
+  margin-inline: calc(-1 * var(--space-2));
   border-radius: var(--radius-sm);
   transition: background var(--duration-fast) var(--ease);
 }
@@ -830,7 +836,8 @@ function formatPercent(value: number): string {
 }
 
 @media (max-width: 1100px) {
-  .summary-grid,
+  .stats-matrix,
+  .analysis-grid,
   .health-layout,
   .category-layout {
     grid-template-columns: 1fr;
@@ -846,6 +853,15 @@ function formatPercent(value: number): string {
 }
 
 @media (max-width: 760px) {
+  .summary-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .summary-cell + .summary-cell {
+    border-left: none;
+    border-top: 1px solid var(--border-subtle);
+  }
+
   .rank-row {
     grid-template-columns: 24px minmax(0, 1fr) 64px 56px;
   }
@@ -859,10 +875,6 @@ function formatPercent(value: number): string {
   .rank-row.chart-head span:nth-child(3),
   .size-row.chart-head span:nth-child(2) {
     display: none;
-  }
-
-  .summary-grid {
-    grid-template-columns: 1fr;
   }
 
   .directory-head,

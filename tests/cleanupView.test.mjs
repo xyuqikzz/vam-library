@@ -94,10 +94,25 @@ async function openMoreMenu() {
   button('cleanup.more').click(); await nextTick(); await nextTick()
   assert.ok(document.querySelector('.ui-menu'), 'more-actions menu should open')
 }
+const selectLabelByValue = {
+  all: ['packages.filterAll', 'cleanup.all'],
+  hair: ['resourceType.hair'],
+  pending: ['cleanup.pending'],
+  protected: ['cleanup.protected'],
+  normal: ['cleanup.normal'],
+  '': ['cleanup.allTags'],
+}
 async function choose(label, value) {
-  const input = document.querySelector(`select[aria-label="${label}"]`)
-  input.value = value
-  input.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+  const trigger = document.querySelector(`.ui-select-trigger[aria-label="${label}"]`)
+  assert.ok(trigger, `select trigger "${label}" should exist`)
+  trigger.click()
+  await nextTick()
+  await nextTick()
+  const candidates = selectLabelByValue[value] || [value]
+  const options = [...document.querySelectorAll('.ui-select-panel .ui-select-option')]
+  const option = options.find(el => candidates.includes(el.textContent.trim()))
+  assert.ok(option, `option "${value}" should exist in "${label}"`)
+  option.click()
   await nextTick()
 }
 async function search(value) {
@@ -214,7 +229,7 @@ test('switching instances clears filters and selection and refreshes the library
   document.querySelector('.cleanup-select input').click(); await nextTick()
   await choose('packages.filter', 'hair')
   appStore.vamRootPath = '/other-fixture'; await nextTick(); await setImmediate()
-  assert.equal(document.querySelector('select[aria-label="packages.filter"]').value, 'all')
+  assert.equal(document.querySelector('.ui-select-trigger[aria-label="packages.filter"]').textContent.trim(), 'packages.filterAll')
   assert.equal(cleanup.selected.size, 0)
   assert.deepEqual(refreshes, ['loading'])
 })
@@ -353,7 +368,7 @@ test('standalone cleanup excludes multiple types and previews only the remaining
   })
   await choose('packages.filter', 'hair')
   button('cleanup.standalone.title').click(); await nextTick()
-  assert.equal(document.querySelector('select[aria-label="packages.filter"]'), null, 'standalone cleanup has exclusion toggles instead of a targeted type filter')
+  assert.equal(document.querySelector('.ui-select-trigger[aria-label="packages.filter"]'), null, 'standalone cleanup has exclusion toggles instead of a targeted type filter')
   assert.equal(exclusionChip('scene').getAttribute('aria-pressed'), 'true')
   assert.equal(exclusionChip('hair').getAttribute('aria-pressed'), 'false')
   assert.deepEqual(visibleIds(), ['Author.Hair.1', 'Author.Appearance.1'])
@@ -376,7 +391,7 @@ test('standalone cleanup excludes multiple types and previews only the remaining
   await toggleExclusion('appearance')
   assert.deepEqual(visibleIds(), ['Author.Complete.1', 'Author.Hair.1', 'Author.Mixed.1', 'Author.Appearance.1'])
   button('cleanup.resources').click(); await nextTick()
-  assert.equal(document.querySelector('select[aria-label="packages.filter"]').value, 'hair')
+  assert.equal(document.querySelector('.ui-select-trigger[aria-label="packages.filter"]').textContent.trim(), 'resourceType.hair')
   button('cleanup.standalone.title').click(); await nextTick()
   assert.deepEqual(visibleIds(), ['Author.Complete.1', 'Author.Hair.1', 'Author.Mixed.1', 'Author.Appearance.1'])
   await search('not-found')

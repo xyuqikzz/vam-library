@@ -1,13 +1,74 @@
-/* B2 surfaces: legacy class names keep existing layout bindings. */
-.glass { background: var(--glass-bg); border: none; box-shadow: none; }
-.glass-panel, .glass-card { background: var(--bg-elevated); border: none; border-radius: var(--radius-lg); box-shadow: none; }
-.glass-card { transition: transform var(--duration-base) var(--ease), box-shadow var(--duration-base) var(--ease); }
-.glass-card.hoverable:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
-.glass-card.clickable { cursor: pointer; }
-.glass-card.clickable:active { transform: scale(.98); }
-.glass-sidebar { background: var(--glass-sidebar-bg); }
-.glass-toolbar { background: var(--glass-toolbar-bg); border-bottom: 1px solid var(--border-subtle); }
-.glass-elevated { background: var(--bg-elevated); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); }
-.glass-inner-glow { position: relative; }
-.glass-accent-glow { box-shadow: none; }
-.glass-accent-glow:hover { box-shadow: var(--shadow-md); }
+/* Obsidian Glass uses a single tinted surface and a stationary hairline. */
+.obsidian-surface,
+.glass,
+.glass-elevated {
+  background: var(--material-floating);
+  backdrop-filter: var(--surface-backdrop);
+  box-shadow: var(--surface-shadow);
+}
+.obsidian-chip {
+  background: var(--material-chip);
+  box-shadow: var(--surface-outline);
+}
+.glass-elevated {
+  border-radius: var(--radius-panel);
+}
+
+.glass-panel,
+.glass-card,
+.linear-panel {
+  background: var(--bg-elevated);
+  border: none;
+  border-radius: var(--radius-panel);
+  box-shadow: var(--hairline-panel);
+}
+
+.glass-card {
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
+}
+
+.glass-card.hoverable:hover {
+  background: var(--bg-hover);
+  box-shadow: var(--hairline-control);
+}
+
+.glass-card.clickable {
+  cursor: pointer;
+}
+
+.glass-card.clickable:active {
+  transform: scale(0.985);
+}
+
+.glass-sidebar { background: var(--material-floating); }
+.glass-toolbar {
+  background: var(--material-chrome);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+/* The page owns its pager, so cached routes and hidden tabs hide their controls together. */
+.floating-pagination {
+  position: fixed;
+  inset-inline-start: 50%;
+  bottom: var(--floating-edge);
+  transform: translateX(-50%);
+  z-index: var(--z-toolbar);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-page-x));
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-full);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 640px) {
+  .floating-pagination { gap: var(--space-1); padding-inline: var(--space-2); }
+  .floating-pagination .pagination-info { display: none; }
+}

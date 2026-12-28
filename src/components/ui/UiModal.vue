@@ -142,14 +142,14 @@ defineExpose({
 </script>
 <template>
   <Teleport to="body">
-    <Transition name="fade">
+    <Transition name="modal">
       <div v-if="visible" class="ui-modal-overlay" @click.self="requestClose()">
         <dialog
           open
           ref="dialog"
           v-bind="$attrs"
           class="ui-modal"
-          :class="{ wide, large }"
+          :class="{ wide, large, 'obsidian-surface': !wide }"
           role="dialog"
           aria-modal="true"
           :aria-labelledby="title ? titleId : (attrs['aria-labelledby'] as string | undefined)"
@@ -206,14 +206,14 @@ defineExpose({
   padding: 22px;
   border: none;
   border-radius: var(--radius-xl);
-  background: var(--bg-elevated);
-  box-shadow:
-    var(--shadow-lg),
-    inset 0 0 0 1px var(--border-subtle);
   color: var(--text-primary);
 }
 .ui-modal.wide {
   width: min(1200px, 100%);
+  background: var(--bg-elevated);
+  box-shadow:
+    var(--shadow-lg),
+    var(--hairline-panel);
 }
 .ui-modal.large {
   width: min(800px, 100%);

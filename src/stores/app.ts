@@ -240,13 +240,16 @@ export const useAppStore = defineStore('app', () => {
     }
   }
 
+  const systemTheme = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-color-scheme: light)') : null
+  const lightTheme = ref(false)
   function applyTheme(themeValue: string) {
-    if (themeValue === 'light') {
-      document.documentElement.classList.add('light-theme')
-    } else {
-      document.documentElement.classList.remove('light-theme')
-    }
+    lightTheme.value = themeValue === 'light' || (themeValue === 'system' && Boolean(systemTheme?.matches))
+    if (lightTheme.value) document.documentElement.classList.add('light-theme')
+    else document.documentElement.classList.remove('light-theme')
   }
+  const syncSystemTheme = () => applyTheme(theme.value)
+  systemTheme?.addEventListener?.('change', syncSystemTheme)
+  onScopeDispose(() => systemTheme?.removeEventListener?.('change', syncSystemTheme))
 
   async function setVamRoot(path: string | null) {
     vamRootPath.value = path
@@ -396,6 +399,7 @@ export const useAppStore = defineStore('app', () => {
     locale,
     autoScan,
     theme,
+    lightTheme,
     blurPreviews,
     managedEnabled,
     managedLibraryPath,

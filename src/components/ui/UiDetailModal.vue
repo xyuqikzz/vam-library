@@ -141,7 +141,7 @@ defineExpose({ select, openFullscreen })
           <slot v-else name="placeholder"><Icon name="image" :size="34" /></slot>
           <UiButton
             v-if="images.length > 1"
-            class="gallery-nav gallery-previous"
+            class="gallery-nav gallery-previous obsidian-chip"
             icon="chevron-left"
             icon-only
             size="lg"
@@ -150,19 +150,19 @@ defineExpose({ select, openFullscreen })
           />
           <UiButton
             v-if="images.length > 1"
-            class="gallery-nav gallery-next"
+            class="gallery-nav gallery-next obsidian-chip"
             icon="chevron-right"
             icon-only
             size="lg"
             :aria-label="t('ui.nextImage')"
             @click="select(index + 1)"
           />
-          <span v-if="images.length > 1" class="gallery-caption">
+          <span v-if="images.length > 1" class="gallery-caption obsidian-chip">
             {{ index + 1 }} / {{ images.length }} · {{ caption }}
           </span>
           <UiButton
             ref="fullscreenButton"
-            class="gallery-fullscreen"
+            class="gallery-fullscreen obsidian-chip"
             icon="expand"
             icon-only
             :aria-label="t('ui.fullscreen')"
@@ -352,7 +352,14 @@ defineExpose({ select, openFullscreen })
   gap: var(--space-8);
 }
 .gallery-overlay { position: absolute; top: var(--space-stack); left: var(--space-stack); z-index: 1; }
-.gallery-overlay :deep(.ui-button) { background: var(--bg-on-image); }
+.gallery-overlay :deep(.ui-button) {
+  background: var(--material-on-image);
+  box-shadow: none;
+  color: var(--card-scrim-text);
+}
+.gallery-overlay :deep(.ui-button:hover:not(:disabled)) {
+  background: color-mix(in srgb, var(--material-on-image) 88%, var(--card-scrim-text));
+}
 .gallery {
   position: relative;
   display: flex;
@@ -360,6 +367,7 @@ defineExpose({ select, openFullscreen })
   gap: var(--space-stack);
   min-width: 0;
   min-height: 0;
+  --material-chip: var(--material-on-image);
 }
 .gallery-image {
   position: relative;
@@ -384,7 +392,7 @@ defineExpose({ select, openFullscreen })
 .gallery-nav {
   position: absolute;
   top: calc(50% - var(--control-h-lg) / 2);
-  background: var(--bg-on-image);
+  color: var(--card-scrim-text);
 }
 .gallery-previous { left: var(--space-stack); }
 .gallery-next { right: var(--space-stack); }
@@ -392,7 +400,7 @@ defineExpose({ select, openFullscreen })
   position: absolute;
   bottom: var(--space-stack);
   right: var(--space-stack);
-  background: var(--bg-on-image);
+  color: var(--card-scrim-text);
 }
 .gallery-caption {
   position: absolute;
@@ -403,9 +411,8 @@ defineExpose({ select, openFullscreen })
   text-overflow: ellipsis;
   white-space: nowrap;
   padding: var(--space-1) var(--space-3);
-  background: var(--bg-on-image);
   border-radius: var(--radius-full);
-  color: var(--text-primary);
+  color: var(--card-scrim-text);
   font-size: var(--text-xs);
 }
 

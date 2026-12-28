@@ -145,6 +145,8 @@ pub async fn save_settings(
     };
 
     write_settings_file(&path, &settings)?;
+    #[cfg(target_os = "windows")]
+    crate::window_state::theme(&app_handle, &settings.theme);
     if instance_changed {
         let switched = db
             .switch_instance(settings.vam_root_path.as_deref())

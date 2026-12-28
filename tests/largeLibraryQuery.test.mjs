@@ -122,9 +122,13 @@ test('PackagesView delegates filtering and server-side pagination to query_packa
 
   // 触发缺失依赖筛选与体积区间筛选
   document.querySelector('.missing-deps-filter-chip button').click()
-  const selectEl = document.querySelector('.size-range-select')
-  selectEl.value = '10to100'
-  selectEl.dispatchEvent(new dom.window.Event('change'))
+  const trigger = document.querySelector('.size-range-select .ui-select-trigger')
+  assert.ok(trigger)
+  trigger.click()
+  await nextTick(); await nextTick()
+  const option = [...document.querySelectorAll('.ui-select-panel .ui-select-option')].find(el => el.textContent.trim() === 'packages.sizeFilter10To100')
+  assert.ok(option)
+  option.click()
   await nextTick(); await setImmediate(); await nextTick()
 
   const latest = queries.at(-1)

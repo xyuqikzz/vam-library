@@ -8,6 +8,7 @@ import UiModal from '@/components/ui/UiModal.vue'
 import UiDetailModal from '@/components/ui/UiDetailModal.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiInput from '@/components/ui/UiInput.vue'
+import UiSelect from '@/components/ui/UiSelect.vue'
 import { computed, onMounted, onActivated, onDeactivated, onBeforeUnmount, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { useI18n } from 'vue-i18n'
@@ -297,11 +298,16 @@ onBeforeUnmount(() => { active = false; cancelCopy(); ++listEpoch; ++detailEpoch
         :aria-label="t('gameContent.search')"
         search
       />
-      <select v-model="filter" :aria-label="t('gameContent.source')">
-        <option value="all">{{ t('gameContent.allSources') }}</option>
-        <option value="package">{{ t('gameContent.package') }}</option>
-        <option value="local">{{ t('gameContent.local') }}</option>
-      </select>
+      <UiSelect
+        v-model="filter"
+        class="source-filter-select"
+        :aria-label="t('gameContent.source')"
+        :options="[
+          { value: 'all', label: t('gameContent.allSources') },
+          { value: 'package', label: t('gameContent.package') },
+          { value: 'local', label: t('gameContent.local') },
+        ]"
+      />
       <UiButton
         v-if="isScene"
         :class="{ 'filter-active': favoritesOnly }"
@@ -347,39 +353,41 @@ onBeforeUnmount(() => { active = false; cancelCopy(); ++listEpoch; ++detailEpoch
         <li v-for="(warning, i) in warnings" :key="i">{{ warning }}</li>
       </ul>
     </details>
-    <p class="count" role="status">
+    <p v-if="app.vamRootPath && (!error || filtered.length)" class="count" role="status">
       {{ loading ? t('common.loading') : t(isScene ? (favoritesOnly ? 'gameContent.favoriteCount' : 'gameContent.sceneCount') : 'gameContent.count', { count: filtered.length }) }}
     </p>
     <div class="content-body" :aria-busy="loading || busy">
       <div class="content-list">
-        <div v-if="visible.length" ref="gallery" class="content-grid resource-grid">
-          <PackageCard
-            v-for="item in visible"
-            :key="item.key"
-            :item="cardItem(item)"
-            :image="images[item.key]"
-            :selected="selected?.key === item.key"
-            :disabled="actionBusy"
-            :can-launch="isScene && item.available"
-            @launch="queueSceneAction(item, 'launch')"
-            @keydown="isScene && packageShortcut($event, item)"
-            :favorite="item.favorite"
-            @select="isScene ? openDetails(item) : select(item)"
-            @details="isScene ? openDetails(item) : select(item)"
-            @more="isScene ? openCardMenu(item, $event) : select(item)"
-          >
-            <template #badge>
-              <span
-                v-if="!item.available || imageErrors[item.key]"
-                class="preview-status"
-                :title="imageErrors[item.key]"
-              >
-                {{ t(!item.available ? 'gameContent.missing' : 'gameContent.imageFailed') }}
-              </span>
-            </template>
-          </PackageCard>
+        <div v-if="visible.length" ref="gallery" class="content-scroll">
+          <div class="content-grid resource-grid stagger-grid">
+            <PackageCard
+              v-for="item in visible"
+              :key="item.key"
+              :item="cardItem(item)"
+              :image="images[item.key]"
+              :selected="selected?.key === item.key"
+              :disabled="actionBusy"
+              :can-launch="isScene && item.available"
+              @launch="queueSceneAction(item, 'launch')"
+              @keydown="isScene && packageShortcut($event, item)"
+              :favorite="item.favorite"
+              @select="isScene ? openDetails(item) : select(item)"
+              @details="isScene ? openDetails(item) : select(item)"
+              @more="isScene ? openCardMenu(item, $event) : select(item)"
+            >
+              <template #badge>
+                <span
+                  v-if="!item.available || imageErrors[item.key]"
+                  class="preview-status"
+                  :title="imageErrors[item.key]"
+                >
+                  {{ t(!item.available ? 'gameContent.missing' : 'gameContent.imageFailed') }}
+                </span>
+              </template>
+            </PackageCard>
+          </div>
         </div>
-        <div v-else-if="!loading && app.vamRootPath" class="empty">
+        <div v-else-if="!loading && !error && app.vamRootPath" class="empty">
           <p>
             {{ t(isScene && favoritesOnly ? (favoriteCount ? 'gameContent.noMatchingFavorites' : 'gameContent.noFavorites') : 'gameContent.empty') }}
           </p>
@@ -392,16 +400,20 @@ onBeforeUnmount(() => { active = false; cancelCopy(); ++listEpoch; ++detailEpoch
             {{ t('gameContent.browseScenes') }}
           </UiButton>
         </div>
-        <nav v-if="pages > 1" class="pagination" :aria-label="t('gameContent.pagination')">
-          <UiButton :disabled="page <= 1" @click="page--" variant="secondary">
-            {{ t('gameContent.previous') }}
-          </UiButton>
-          <span>{{ page }} / {{ pages }}</span>
-          <UiButton :disabled="page >= pages" @click="page++" variant="secondary">
-            {{ t('gameContent.next') }}
-          </UiButton>
-        </nav>
       </div>
+      <nav
+        v-if="visible.length && pages > 1"
+        class="pagination floating-pagination obsidian-surface"
+        :aria-label="t('gameContent.pagination')"
+      >
+        <UiButton :disabled="page <= 1" @click="page--" variant="ghost" size="sm">
+          {{ t('gameContent.previous') }}
+        </UiButton>
+        <span>{{ page }} / {{ pages }}</span>
+        <UiButton :disabled="page >= pages" @click="page++" variant="ghost" size="sm">
+          {{ t('gameContent.next') }}
+        </UiButton>
+      </nav>
       <PackageDetails ref="packageDetails" :show-quick-delete="!!selected?.source.packageId && selected.available" @package-deleted="closeDetail(); refresh(true)" v-if="isScene && selected && selectedResource" :key="selected.key"
         :item="selectedResource" :scene="selected" :image="images[selected.key]" :load-error="detailError" :loading="detailLoading" :vam-root="app.vamRootPath"
         v-model:expanded="sceneExpanded" @busy-change="sceneBusy = $event" @close="closeDetail"
@@ -512,7 +524,6 @@ onBeforeUnmount(() => { active = false; cancelCopy(); ++listEpoch; ++detailEpoch
   flex-shrink: 0;
 }
 .content-toolbar,
-.pagination,
 .rename-row {
   display: flex;
   align-items: center;
@@ -532,7 +543,7 @@ p,
   flex: 0 1 280px;
   min-width: 180px;
 }
-.content-toolbar select {
+.content-toolbar .source-filter-select {
   flex: 0 0 140px;
 }
 .content-toolbar button {
@@ -581,29 +592,26 @@ p,
   margin-bottom: calc(-1 * var(--space-1));
 }
 .content-list {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
 }
-/* The floating inspector leaves the grid dimensions unchanged. */
-.content-grid {
+/* Leave the final row clear of the floating pager. */
+.content-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+  padding: var(--focus-room) var(--focus-room) var(--spatial-bottom-clearance, 96px);
+}
+.content-grid {
   grid-auto-rows: max-content;
   align-content: start;
   align-items: start;
-  padding: var(--focus-room);
-}
-.pagination {
-  flex-shrink: 0;
-  justify-content: center;
-  padding-top: var(--space-3);
-  font-size: var(--text-sm);
 }
 .empty {
   flex: 1;
@@ -648,7 +656,7 @@ p,
   font-weight: var(--font-heavy);
   overflow-wrap: anywhere;
 }
-label {
+.inspector label {
   display: block;
   font-size: var(--text-sm);
   margin-bottom: var(--space-2);
@@ -660,7 +668,7 @@ label {
 .sections dt {
   margin: var(--space-3) 0 var(--space-2);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: var(--font-semibold);
 }
 .sections dd {
   white-space: pre-wrap;
@@ -671,7 +679,7 @@ label {
   overflow: auto;
   user-select: text;
 }
-summary {
+.inspector summary {
   cursor: pointer;
   font-size: var(--text-sm);
 }
@@ -703,10 +711,11 @@ pre {
   top: 38px;
   left: 10px;
   z-index: 2;
-  background: var(--bg-on-image);
+  background: var(--color-warning);
   border-radius: var(--radius-full);
-  color: var(--color-warning);
+  color: var(--color-warning-ink);
   font-size: var(--text-xs);
+  font-weight: var(--font-semibold);
   padding: var(--space-1) var(--space-2);
 }
 </style>

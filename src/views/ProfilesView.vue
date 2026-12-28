@@ -221,7 +221,7 @@
             <div class="picker-toolbar">
               <UiInput
                 v-model="pickerQuery"
-                variant="search"
+                search
                 size="md"
                 class="picker-search"
                 :placeholder="t('profiles.pickerSearchPlaceholder')"
@@ -696,6 +696,7 @@ async function handleEnableAll() {
   padding: var(--space-panel);
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
+  box-shadow: var(--hairline-panel);
 }
 
 .profiles-editor {
@@ -751,9 +752,11 @@ async function handleEnableAll() {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   background: var(--bg-input);
-  transition: background var(--duration-fast) var(--ease);
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
 }
 
 .profile-item:hover {
@@ -762,7 +765,7 @@ async function handleEnableAll() {
 
 .profile-item.active {
   background: var(--accent-subtle);
-  box-shadow: inset 3px 0 0 var(--accent-primary);
+  box-shadow: inset 0 0 0 1px var(--border-accent);
 }
 
 .profile-item-btn {

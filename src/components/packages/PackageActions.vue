@@ -146,6 +146,10 @@ function choose(item: MenuItem) {
 .complete-dependencies {
   width: 100%;
   background: var(--color-warning);
+  box-shadow: none;
   color: var(--color-warning-ink);
+}
+.complete-dependencies:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-warning) 88%, var(--color-warning-ink));
 }
 </style>

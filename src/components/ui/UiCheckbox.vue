@@ -46,8 +46,8 @@ defineEmits<{ 'update:modelValue': [value: boolean] }>()
 }
 .ui-checkbox input:checked,
 .ui-checkbox input:indeterminate {
-  background: var(--accent-primary);
-  border-color: var(--accent-primary);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
 }
 .ui-checkbox input::after {
   border-color: var(--accent-ink);

@@ -24,7 +24,7 @@ defineExpose({ success, error, warning, info, showToast, removeToast })
       <div
         v-for="toast in toasts"
         :key="toast.id"
-        class="toast-item"
+        class="toast-item obsidian-surface"
         :class="toast.type"
         :role="toast.type === 'error' ? 'alert' : 'status'"
       >
@@ -71,20 +71,18 @@ defineExpose({ success, error, warning, info, showToast, removeToast })
   align-items: center;
   gap: var(--space-3);
   min-height: 52px;
-  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
-  border-radius: var(--radius-md);
-  background: var(--text-primary);
-  color: var(--text-inverse);
-  box-shadow: var(--shadow-lg);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  border-radius: var(--radius-shell);
+  color: var(--text-primary);
   pointer-events: auto;
 }
 .toast-item.error {
   background: var(--color-error-surface);
   color: var(--text-primary);
   box-shadow:
-    var(--shadow-lg),
+    var(--surface-shadow),
     inset 0 0 0 1px var(--color-error-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-shell);
 }
 .toast-icon {
   width: 22px;
@@ -93,16 +91,20 @@ defineExpose({ success, error, warning, info, showToast, removeToast })
   place-items: center;
   flex-shrink: 0;
   border-radius: var(--radius-full);
-  background: var(--color-success);
-  color: var(--text-inverse);
+  background: var(--color-success-bg);
+  color: var(--color-success);
 }
 .error .toast-icon {
   background: var(--color-error-bg);
   color: var(--color-error);
 }
 .warning .toast-icon {
-  background: var(--color-warning);
-  color: var(--color-warning-ink);
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+}
+.info .toast-icon {
+  background: var(--color-info-bg);
+  color: var(--color-info);
 }
 .toast-body {
   display: flex;
@@ -113,28 +115,32 @@ defineExpose({ success, error, warning, info, showToast, removeToast })
   font-size: var(--text-base);
 }
 .toast-body strong {
-  font-weight: var(--font-heavy);
+  font-weight: var(--font-bold);
 }
-.error .toast-body span {
-  color: var(--text-secondary);
+.toast-body span {
+  color: var(--text-muted-strong);
   font-size: var(--text-sm);
 }
 .toast-close {
-  color: inherit;
+  color: var(--text-secondary);
 }
 .toast-action {
-  background: var(--text-inverse);
+  background: var(--bg-control);
   color: var(--text-primary);
 }
-.toast-slide-enter-active,
+.toast-slide-enter-active {
+  transition:
+    opacity var(--duration-base) var(--ease-out),
+    transform var(--duration-slow) var(--ease-spring-snappy);
+}
 .toast-slide-leave-active {
   transition:
-    opacity var(--duration-base),
-    transform var(--duration-base);
+    opacity var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
 }
 .toast-slide-enter-from,
 .toast-slide-leave-to {
   opacity: 0;
-  transform: translateX(20px);
+  transform: translate3d(20px, 0, 0) scale(0.96);
 }
 </style>

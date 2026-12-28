@@ -94,7 +94,11 @@
                   <span class="progress-percent">{{ item.progress.toFixed(0) }}%</span>
                 </div>
                 <div class="progress-track">
-                  <div class="progress-fill" :style="{ width: `${item.progress}%` }" />
+                  <div
+                    class="progress-fill"
+                    :class="{ 'motion-shimmer': item.status === 'Downloading' }"
+                    :style="{ width: `${item.progress}%` }"
+                  />
                 </div>
               </div>
               <div v-else class="task-done">
@@ -295,14 +299,8 @@ function formatSpeed(bytesPerSec: number): string {
 
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   gap: var(--space-grid);
-}
-
-@media (max-width: 1200px) {
-  .summary-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
 }
 
 .list-container {
@@ -323,6 +321,7 @@ function formatSpeed(bytesPerSec: number): string {
   flex-direction: column;
   border-radius: var(--radius-card);
   background: var(--bg-elevated);
+  box-shadow: var(--hairline-panel);
 }
 
 .task-main {

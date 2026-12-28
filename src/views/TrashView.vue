@@ -322,6 +322,7 @@ const icons = {
   padding: var(--space-panel);
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
+  box-shadow: var(--hairline-panel);
   min-width: 0;
 }
 

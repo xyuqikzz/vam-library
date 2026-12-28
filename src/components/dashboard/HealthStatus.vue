@@ -60,7 +60,7 @@ const mostMissing = computed(() => { const counts = new Map<string, number>(); f
       {{ t('dashboard.noIssuesFound') }}
     </p>
     <div class="health-row">
-      <span class="health-icon warning"><Icon name="link" /></span>
+      <span class="health-dot warning" aria-hidden="true" />
       <button
         class="health-label"
         type="button"
@@ -70,14 +70,16 @@ const mostMissing = computed(() => { const counts = new Map<string, number>(); f
         <strong>{{ t('ui.missingDependencies') }}</strong>
         <small>{{ t('dashboard.missingDependency', { count: missing }) }}</small>
       </button>
-      <UiButton
-        variant="primary"
-        size="sm"
-        :disabled="!missing"
-        @click="router.push('/dependency-completion')"
-      >
-        {{ t('ui.allDependencies') }}
-      </UiButton>
+      <div class="health-actions">
+        <UiButton
+          variant="primary"
+          size="sm"
+          :disabled="!missing"
+          @click="router.push('/dependency-completion')"
+        >
+          {{ t('ui.allDependencies') }}
+        </UiButton>
+      </div>
     </div>
     <div v-if="showMissing" class="health-detail">
       <div v-for="(dep, i) in missingList" :key="i" class="dep-row">
@@ -93,35 +95,37 @@ const mostMissing = computed(() => { const counts = new Map<string, number>(); f
       </div>
     </div>
     <div class="health-row">
-      <span class="health-icon error"><Icon name="warning" /></span>
+      <span class="health-dot error" aria-hidden="true" />
       <div class="health-label">
         <strong>{{ t('ui.corruption') }}</strong>
         <small>{{ t('dashboard.corruptedPackageCount', { count: corrupted }) }}</small>
       </div>
-      <UiButton
-        variant="secondary"
-        size="sm"
-        :disabled="!corrupted"
-        @click="openRepairAll"
-      >
-        {{ t('ingestionRepair.check') }}
-      </UiButton>
-      <UiButton
-        variant="secondary"
-        size="sm"
-        :aria-expanded="showCorrupted"
-        @click="showCorrupted = !showCorrupted"
-      >
-        {{ t('ui.inspect') }}
-      </UiButton>
-      <UiButton
-        variant="secondary"
-        size="sm"
-        :disabled="!corrupted"
-        @click="router.push({ path: '/cleanup', query: { issue: 'damaged' } })"
-      >
-        {{ t('cleanup.issues.cleanUp') }}
-      </UiButton>
+      <div class="health-actions">
+        <UiButton
+          variant="secondary"
+          size="sm"
+          :disabled="!corrupted"
+          @click="openRepairAll"
+        >
+          {{ t('ingestionRepair.check') }}
+        </UiButton>
+        <UiButton
+          variant="ghost"
+          size="sm"
+          :aria-expanded="showCorrupted"
+          @click="showCorrupted = !showCorrupted"
+        >
+          {{ t('ui.inspect') }}
+        </UiButton>
+        <UiButton
+          variant="ghost"
+          size="sm"
+          :disabled="!corrupted"
+          @click="router.push({ path: '/cleanup', query: { issue: 'damaged' } })"
+        >
+          {{ t('cleanup.issues.cleanUp') }}
+        </UiButton>
+      </div>
     </div>
     <div v-if="showCorrupted" class="health-detail">
       <div v-for="pkg in corruptedList" :key="pkg.file_path || pkg.package_id" class="corrupted-row">
@@ -141,14 +145,16 @@ const mostMissing = computed(() => { const counts = new Map<string, number>(); f
       <p v-if="!corruptedList.length">{{ t('ui.noData') }}</p>
     </div>
     <div class="health-row">
-      <span class="health-icon info"><Icon name="copy" /></span>
+      <span class="health-dot info" aria-hidden="true" />
       <div class="health-label">
         <strong>{{ t('ui.duplicates') }}</strong>
         <small>{{ t('dashboard.duplicateResource', { count: duplicates }) }}</small>
       </div>
-      <UiButton variant="secondary" size="sm" @click="router.push('/deduplication')">
-        {{ t('sidebar.deduplication') }}
-      </UiButton>
+      <div class="health-actions">
+        <UiButton variant="secondary" size="sm" @click="router.push('/deduplication')">
+          {{ t('sidebar.deduplication') }}
+        </UiButton>
+      </div>
     </div>
     <section v-if="mostMissing.length" class="missing-list">
       <h3>{{ t('ui.missingMany') }}</h3>
@@ -176,7 +182,6 @@ const mostMissing = computed(() => { const counts = new Map<string, number>(); f
 .health-status {
   display: flex;
   flex-direction: column;
-  gap: var(--space-item);
 }
 .health-ok {
   display: flex;
@@ -184,41 +189,48 @@ const mostMissing = computed(() => { const counts = new Map<string, number>(); f
   gap: var(--space-2);
   color: var(--color-success);
   font-size: var(--text-sm);
+  margin-bottom: var(--space-2);
 }
 .health-row {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  min-height: 64px;
-  padding: var(--space-3);
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  min-height: 48px;
+  padding: var(--space-2) 0;
   box-sizing: border-box;
-  border-radius: var(--radius-md);
-  background: var(--bg-hover);
+  border-top: 1px solid var(--border-subtle);
 }
-.health-icon {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
+.health-row:first-of-type {
+  border-top: none;
+  padding-top: 0;
+}
+.health-dot {
+  width: 7px;
+  height: 7px;
   flex-shrink: 0;
   border-radius: var(--radius-full);
 }
-.warning {
-  background: var(--color-warning-bg);
-  color: var(--color-warning);
+.health-dot.warning {
+  background: var(--color-warning);
 }
-.error {
-  background: var(--color-error-bg);
-  color: var(--color-error);
+.health-dot.error {
+  background: var(--color-error);
 }
-.info {
-  background: var(--color-info-bg);
-  color: var(--color-info);
+.health-dot.info {
+  background: var(--color-info);
+}
+.health-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-left: auto;
 }
 .health-label {
   display: flex;
   flex-direction: column;
-  flex: 1;
+  flex: 1 1 110px;
   min-width: 0;
   gap: 2px;
   text-align: left;
@@ -228,12 +240,14 @@ button.health-label:hover strong {
   color: var(--accent-primary-hover);
 }
 .health-label strong {
-  font-size: var(--text-md);
-  font-weight: var(--font-heavy);
+  font-size: var(--text-base);
+  font-weight: var(--font-medium);
+  color: var(--text-primary);
 }
 .health-label small {
   color: var(--text-tertiary);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 .health-detail {
   padding: var(--space-2) var(--space-3);

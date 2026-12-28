@@ -108,7 +108,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside))
     <div
       v-if="open"
       ref="menu"
-      class="ui-menu"
+      class="ui-menu obsidian-surface"
       role="menu"
       :aria-label="label"
       :style="position"
@@ -139,16 +139,12 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside))
 .ui-menu {
   position: fixed;
   z-index: calc(var(--z-overlay) + 50);
-  min-width: 200px;
+  min-width: 204px;
   max-width: calc(100vw - 16px);
   max-height: calc(100dvh - 16px);
   overflow: auto;
   padding: 6px;
-  border-radius: var(--radius-card);
-  background: var(--bg-menu);
-  box-shadow:
-    var(--shadow-lg),
-    inset 0 0 0 1px var(--border-menu);
+  border-radius: var(--radius-shell);
 }
 .ui-menu button {
   display: flex;
@@ -156,16 +152,22 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside))
   gap: var(--space-2);
   width: 100%;
   min-height: 36px;
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
+  padding: 6px var(--space-3);
+  border-radius: var(--radius-control);
   color: var(--text-primary);
   font-size: var(--text-base);
-  font-weight: var(--font-semibold);
+  font-weight: var(--font-medium);
   text-align: left;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    transform var(--duration-instant) var(--ease-spring-snappy);
 }
 .ui-menu button:hover,
 .ui-menu button:focus-visible {
-  background: var(--bg-active);
+  background: var(--bg-ghost-hover);
+}
+.ui-menu button:active:not(:disabled) {
+  transform: scale(0.98);
 }
 /* 菜单项用整行高亮表示键盘位置，不再叠加全局白色焦点环 */
 .ui-menu button:focus-visible {

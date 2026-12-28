@@ -210,7 +210,7 @@ onBeforeUnmount(removeGlobalListeners)
         v-if="open"
         :id="listboxId"
         ref="panelRef"
-        class="ui-select-panel"
+        class="ui-select-panel obsidian-surface"
         role="listbox"
         :aria-label="ariaLabel || currentLabel"
         :style="panelStyle"
@@ -251,9 +251,10 @@ onBeforeUnmount(removeGlobalListeners)
   padding: 0 var(--space-3) 0 var(--space-4);
   border-radius: var(--radius-control);
   background: var(--bg-input);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
   color: var(--text-primary);
   font-size: var(--text-base);
-  font-weight: var(--font-semibold);
+  font-weight: var(--font-medium);
   text-align: left;
   cursor: pointer;
   transition:
@@ -321,12 +322,8 @@ onBeforeUnmount(removeGlobalListeners)
   max-width: min(360px, calc(100vw - var(--space-4)));
   max-height: min(320px, calc(100dvh - var(--space-4)));
   overflow-y: auto;
-  padding: var(--space-1);
-  border-radius: var(--radius-card);
-  background: var(--bg-menu);
-  box-shadow:
-    var(--shadow-lg),
-    inset 0 0 0 1px var(--border-menu);
+  padding: 6px;
+  border-radius: var(--radius-shell);
 }
 
 .ui-select-option {
@@ -337,13 +334,13 @@ onBeforeUnmount(removeGlobalListeners)
   width: 100%;
   min-height: 36px;
   padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   color: var(--text-primary);
   font-size: var(--text-base);
-  font-weight: var(--font-semibold);
+  font-weight: var(--font-medium);
   text-align: left;
   cursor: pointer;
-  transition: background-color var(--duration-fast) var(--ease);
+  transition: background-color var(--duration-fast) var(--ease-out);
 }
 
 .ui-select-option.is-selected {

@@ -142,7 +142,7 @@
             <label
               v-for="rule in rules"
               :key="rule.value"
-              class="rule-option choice-card"
+              class="rule-option choice-card motion-hover-lift"
               :class="{ selected: mode === rule.value, 'custom-rule': rule.value === 'custom' }"
             >
               <input
@@ -842,9 +842,10 @@ input[type='radio'] {
   position: sticky;
   top: 0;
   z-index: 5;
-  border-color: var(--border-accent);
-  background: var(--bg-surface);
-  box-shadow: none;
+  background: var(--material-floating);
+  backdrop-filter: var(--surface-backdrop);
+  -webkit-backdrop-filter: var(--surface-backdrop);
+  box-shadow: var(--surface-shadow);
 }
 .progress-heading,
 .progress-title {

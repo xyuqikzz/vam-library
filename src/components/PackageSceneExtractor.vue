@@ -2,6 +2,7 @@
 import UiInput from '@/components/ui/UiInput.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiModal from '@/components/ui/UiModal.vue'
+import UiSelect from '@/components/ui/UiSelect.vue'
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
@@ -244,64 +245,84 @@ defineExpose({ launch: launchScene, extract: toggleExtraction, toggleFavorite, s
         </div>
         <p v-else-if="loaded && !scenes.length">{{ t('gameContent.noPackageScenes') }}</p>
         <template v-if="scenes.length">
-          <label v-if="scenes.length > 1" class="extract-field">
-            {{ t('gameContent.selectPackageScene', { count: scenes.length }) }}
-            <select v-model="sceneKey" class="extract-select" :disabled="busy || disabled || expanded">
-              <option v-for="scene in scenes" :key="scene.key" :value="scene.key">{{ scene.source.path.replace(/^Saves\/scene\//i, '') }}</option>
-            </select>
-          </label>
-          <label class="extract-field">
-            {{ t('gameContent.launchMode') }}
-            <select v-model="launchMode" class="extract-select" :disabled="busy || disabled">
-              <option value="desktop">{{ t('gameContent.desktopMode') }}</option>
-              <option value="vr">{{ t('gameContent.vrMode') }}</option>
-            </select>
-          </label>
-          <p>{{ t('gameContent.launchHelp') }} <RouterLink to="/settings">{{ t('gameContent.setupSceneMod') }}</RouterLink></p>
-          <p v-if="launching" role="status">{{ t(`sceneLaunch.${launchPhase}`) }}</p>
-          <p v-if="launchSucceeded" role="status">{{ t('gameContent.sceneLoaded') }}</p>
-          <p v-if="stillLoading" role="status">{{ t('sceneLaunch.stillLoading') }}</p>
-          <p v-if="launchError" class="error" role="alert">{{ t(`sceneLaunch.errors.${launchError}`) }}</p>
-          <details v-if="launchDetail">
-            <summary>{{ t('sceneLaunch.details') }}</summary>
-            <p class="error">{{ launchDetail }}</p>
+          <div v-if="scenes.length > 1" class="extract-field">
+            <span class="extract-field-label">{{ t('gameContent.selectPackageScene', { count: scenes.length }) }}</span>
+            <UiSelect
+              v-model="sceneKey"
+              class="extract-select"
+              :aria-label="t('gameContent.selectPackageScene', { count: scenes.length })"
+              :disabled="busy || disabled || expanded"
+              :options="scenes.map((scene) => ({ value: scene.key, label: scene.source.path.replace(/^Saves\/scene\//i, '') }))"
+            />
+          </div>
+          <div class="extract-field">
+            <span class="extract-field-label">{{ t('gameContent.launchMode') }}</span>
+            <UiSelect
+              :model-value="launchMode"
+              class="extract-select"
+              :aria-label="t('gameContent.launchMode')"
+              :disabled="busy || disabled"
+              :options="[
+                { value: 'desktop', label: t('gameContent.desktopMode') },
+                { value: 'vr', label: t('gameContent.vrMode') },
+              ]"
+              @update:model-value="launchMode = $event as 'desktop' | 'vr'"
+            />
+          </div>
+          <p class="extract-text">{{ t('gameContent.launchHelp') }} <RouterLink class="extract-link" to="/settings">{{ t('gameContent.setupSceneMod') }}</RouterLink></p>
+          <p v-if="launching" class="extract-text" role="status">{{ t(`sceneLaunch.${launchPhase}`) }}</p>
+          <p v-if="launchSucceeded" class="extract-text" role="status">{{ t('gameContent.sceneLoaded') }}</p>
+          <p v-if="stillLoading" class="extract-text" role="status">{{ t('sceneLaunch.stillLoading') }}</p>
+          <p v-if="launchError" class="extract-text error" role="alert">{{ t(`sceneLaunch.errors.${launchError}`) }}</p>
+          <details v-if="launchDetail" class="extract-details">
+            <summary class="extract-summary">{{ t('sceneLaunch.details') }}</summary>
+            <p class="extract-text error">{{ launchDetail }}</p>
           </details>
         </template>
-        <details v-if="warnings.length">
-          <summary>{{ t('gameContent.warnings', { count: warnings.length }) }}</summary>
-          <p v-for="warning in warnings" :key="warning" class="error">{{ warning }}</p>
+        <details v-if="warnings.length" class="extract-details">
+          <summary class="extract-summary">{{ t('gameContent.warnings', { count: warnings.length }) }}</summary>
+          <p v-for="warning in warnings" :key="warning" class="extract-text error">{{ warning }}</p>
         </details>
       </div>
     </details>
     <UiModal v-if="expanded" class="scene-extraction-modal" :title="t('gameContent.extractPreset')" :description="t('gameContent.extractHelp')"
       :close-disabled="busy || choosingDirectory" @close="closeExtraction">
       <div class="extraction-panel" :aria-busy="detailLoading || busy">
-        <label v-if="scenes.length > 1" class="extract-field">
-          {{ t('gameContent.selectPackageScene', { count: scenes.length }) }}
-          <select v-model="sceneKey" class="extract-select" :disabled="busy || choosingDirectory">
-            <option v-for="scene in scenes" :key="scene.key" :value="scene.key">{{ scene.source.path.replace(/^Saves\/scene\//i, '') }}</option>
-          </select>
-        </label>
-        <p v-if="detailLoading" role="status">{{ t('common.loading') }}</p>
+        <div v-if="scenes.length > 1" class="extract-field">
+          <span class="extract-field-label">{{ t('gameContent.selectPackageScene', { count: scenes.length }) }}</span>
+          <UiSelect
+            v-model="sceneKey"
+            class="extract-select"
+            :aria-label="t('gameContent.selectPackageScene', { count: scenes.length })"
+            :disabled="busy || choosingDirectory"
+            :options="scenes.map((scene) => ({ value: scene.key, label: scene.source.path.replace(/^Saves\/scene\//i, '') }))"
+          />
+        </div>
+        <p v-if="detailLoading" class="extract-text" role="status">{{ t('common.loading') }}</p>
         <figure v-if="detail" class="scene-preview">
           <img v-if="detail.image && !previewFailed" data-resource-preview :src="detail.image" :alt="t('gameContent.scenePreview')" @error="previewFailed = true" />
-          <p v-else class="preview-empty">{{ t(previewFailed ? 'gameContent.imageFailed' : 'gameContent.noScenePreview') }}</p>
+          <p v-else class="extract-text preview-empty">{{ t(previewFailed ? 'gameContent.imageFailed' : 'gameContent.noScenePreview') }}</p>
           <figcaption v-if="detail.image && !previewFailed">{{ t('gameContent.scenePreviewHelp') }}</figcaption>
         </figure>
         <div v-if="detailError">
-          <p class="error" role="alert">{{ detailError }}</p>
+          <p class="extract-text error" role="alert">{{ detailError }}</p>
           <UiButton @click="loadDetail">{{ t('gameContent.retry') }}</UiButton>
         </div>
-        <p v-else-if="detail && !detail.characters.length">{{ t('gameContent.noCharacters') }}</p>
+        <p v-else-if="detail && !detail.characters.length" class="extract-text">{{ t('gameContent.noCharacters') }}</p>
         <form v-else-if="detail && detail.characters.length" :id="formId" class="extraction-form" @submit.prevent="save">
-          <label class="extract-field">
-            {{ t('gameContent.selectCharacter') }}
-            <select v-model="characterIndex" class="extract-select" :disabled="busy || choosingDirectory">
-              <option v-for="person in detail.characters" :key="person.index" :value="person.index">{{ person.name }}</option>
-            </select>
-          </label>
-          <p v-if="character">{{ t('gameContent.characterContents', character) }}</p>
-          <p v-if="character?.error" class="error" role="alert">{{ character.error }}</p>
+          <div class="extract-field">
+            <span class="extract-field-label">{{ t('gameContent.selectCharacter') }}</span>
+            <UiSelect
+              :model-value="characterIndex === null ? '' : String(characterIndex)"
+              class="extract-select"
+              :aria-label="t('gameContent.selectCharacter')"
+              :disabled="busy || choosingDirectory"
+              :options="detail.characters.map((person) => ({ value: String(person.index), label: person.name }))"
+              @update:model-value="characterIndex = $event === '' ? null : Number($event)"
+            />
+          </div>
+          <p v-if="character" class="extract-text">{{ t('gameContent.characterContents', character) }}</p>
+          <p v-if="character?.error" class="extract-text error" role="alert">{{ character.error }}</p>
           <template v-else>
             <label class="extract-field">{{ t('gameContent.filename') }}
               <UiInput v-model="name" required maxlength="120" :disabled="busy || choosingDirectory" />
@@ -313,13 +334,13 @@ defineExpose({ launch: launchScene, extract: toggleExtraction, toggleFavorite, s
               <UiButton type="button" :disabled="busy || choosingDirectory" @click="browseOutputDirectory">{{ t('gameContent.chooseOutputDirectory') }}</UiButton>
               <UiButton type="button" :disabled="busy || choosingDirectory || outputDirectory === defaultDirectory" @click="outputDirectory = defaultDirectory">{{ t('gameContent.resetOutputDirectory') }}</UiButton>
             </div>
-            <p>{{ t('gameContent.outputDirectoryHelp') }}</p>
+            <p class="extract-text">{{ t('gameContent.outputDirectoryHelp') }}</p>
           </template>
         </form>
-        <p v-if="saveError" class="error" role="alert">{{ saveError }}</p>
+        <p v-if="saveError" class="extract-text error" role="alert">{{ saveError }}</p>
         <div v-if="savedPath" class="saved" role="status">
-          <p class="path">{{ savedDisplayPath }}</p>
-          <RouterLink v-if="savedInLibrary" :to="{ path: '/appearances', query: { appearance: savedPath } }">{{ t('gameContent.viewAppearances') }}</RouterLink>
+          <p class="extract-text path">{{ savedDisplayPath }}</p>
+          <RouterLink v-if="savedInLibrary" class="extract-link" :to="{ path: '/appearances', query: { appearance: savedPath } }">{{ t('gameContent.viewAppearances') }}</RouterLink>
         </div>
       </div>
       <template #footer>
@@ -427,7 +448,7 @@ defineExpose({ launch: launchScene, extract: toggleExtraction, toggleFavorite, s
   width: 100%;
   min-width: 0;
 }
-p {
+.extract-text {
   font-size: var(--text-sm);
   color: var(--text-secondary);
   line-height: 1.6;
@@ -445,20 +466,20 @@ p {
 .path {
   user-select: text;
 }
-a {
+.extract-link {
   color: var(--accent-primary);
   font-size: var(--text-sm);
 }
-a:hover {
+.extract-link:hover {
   color: var(--accent-primary-hover);
   text-decoration: underline;
 }
-summary {
+.extract-summary {
   cursor: pointer;
   font-size: var(--text-sm);
   color: var(--text-secondary);
 }
-details p {
+.extract-details .extract-text {
   margin-top: var(--space-2);
 }
 .scene-extractor {

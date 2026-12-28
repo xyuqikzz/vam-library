@@ -1,95 +1,125 @@
 /* ============================================================
-   VAM Library Design System — B2「画廊」Design Tokens
-   令牌定义的字面值来自 docs/ui-spec-b2.md；样式使用处只引用变量。
+   VAM Library 设计系统 — iOS 27 / macOS Tahoe 桌面版统一设计令牌
+   全站组件仅引用此处定义的 CSS 变量，禁止在 .vue 中写死色值、字号与圆角。
    ============================================================ */
 
 :root {
-  /* ── Backgrounds ───────────────────────────────────────────── */
-  --bg-base: #0a0a0b;
-  --bg-surface: #111113;
-  --bg-elevated: #19191c;
-  --bg-hover: #222226;
-  --bg-active: #2a2a2e;
-  --bg-overlay: rgba(6, 6, 7, 0.78);
-  --bg-input: #1c1c1f;
-  --bg-subtle: rgba(255, 255, 255, 0.03);
-  --bg-control: #26262a;
-  --bg-control-hover: #303035;
-  --bg-menu: #1f1f22;
-  /* 透明按钮的悬停/按下：用半透明叠加，放在任何底色上都会变亮一级 */
-  --bg-ghost-hover: rgba(255, 255, 255, 0.07);
-  --bg-ghost-active: rgba(255, 255, 255, 0.11);
-  --bg-on-image: rgba(10, 10, 11, 0.72);
+  /* ── 背景表面阶梯（Apple 深空钛金属层次）──────────────────── */
+  --bg-base: #0a0b0e;
+  --bg-surface: #111318;
+  --bg-elevated: #181b22;
+  --bg-hover: #21252f;
+  --bg-active: #2b303d;
+  --bg-overlay: rgba(5, 7, 12, 0.56);
+  --bg-input: rgba(118, 118, 128, 0.18);
+  --bg-input-disabled: rgba(118, 118, 128, 0.1);
+  --bg-subtle: rgba(255, 255, 255, 0.04);
+  --bg-control: rgba(118, 118, 128, 0.24);
+  --bg-control-hover: rgba(118, 118, 128, 0.34);
+  --bg-menu: rgba(28, 32, 42, 0.72);
+  /* 透明按钮悬停/按下：柔和冷白透层，适配任意底色 */
+  --bg-ghost-hover: rgba(255, 255, 255, 0.08);
+  --bg-ghost-active: rgba(255, 255, 255, 0.14);
+  --bg-on-image: rgba(16, 19, 26, 0.52);
+  --bg-image-hover: rgba(10, 12, 18, 0.18);
 
-  /* ── Text（四级灰度）──────────────────────────────────────── */
-  --text-primary: #f4f2f0;
-  --text-secondary: #b8b4ae;
-  --text-tertiary: #9c9893;
-  --text-disabled: #5c5955;
-  --text-inverse: #111113;
-  --text-muted-strong: #d6d2cc;
+  /* ── 文字层次（iOS 27 标签四级字阶）──────────────────────── */
+  --text-primary: #f5f6fa;
+  --text-muted-strong: #dce0ea;
+  --text-secondary: #a2a8b8;
+  --text-tertiary: #757c8e;
+  --text-disabled: #4c5261;
+  --text-inverse: #0b0d12;
+  --text-image-placeholder: #858995;
 
-  /* ── Accent（橙色，保留旧变量名兼容现有组件）──────────────── */
-  --accent-primary: #ff8a5c;
-  --accent-primary-hover: #ff9d76;
-  --accent-primary-active: #f07a4c;
-  --accent-secondary: #ff9d76;
-  --accent-secondary-hover: #ffb08f;
-  --accent-gradient: #ff8a5c;
-  --accent-muted: rgba(255, 138, 92, 0.16);
-  --accent-subtle: rgba(255, 138, 92, 0.08);
-  --accent-ink: #1a0e08;
+  /* VaM's blue, violet and magenta folds, toned for white button labels. */
+  --brand-blue: #405fc0;
+  --brand-violet: #7647b4;
+  --brand-magenta: #a6389b;
+  --accent-fill: var(--brand-violet);
+  --accent-primary: #c797e4;
+  --accent-primary-hover: #deb5f1;
+  --accent-secondary: var(--accent-primary);
+  --accent-secondary-hover: var(--accent-primary-hover);
+  --accent-gradient: linear-gradient(105deg, var(--brand-blue), var(--brand-violet) 50%, var(--brand-magenta));
+  --accent-gradient-hover: linear-gradient(rgb(255 255 255 / 7%), rgb(255 255 255 / 7%)), var(--accent-gradient);
+  --accent-gradient-active: linear-gradient(rgb(0 0 0 / 10%), rgb(0 0 0 / 10%)), var(--accent-gradient);
+  --accent-muted: rgb(188 130 214 / 20%);
+  --accent-subtle: rgb(188 130 214 / 12%);
+  --accent-ink: #ffffff;
 
-  /* ── Semantic Colors ───────────────────────────────────────── */
-  --color-success: #5fd68a;
-  --color-success-bg: rgba(95, 214, 138, 0.14);
-  --color-warning: #f5c451;
-  --color-warning-bg: rgba(245, 196, 81, 0.14);
-  --color-warning-ink: #241a02;
-  --color-error: #ff7a6e;
-  --color-error-bg: rgba(255, 122, 110, 0.14);
-  --color-error-surface: #2e1a19;
-  --color-error-surface-hover: #3a1f1d;
-  --color-info: #7cc4ff;
-  --color-info-bg: rgba(124, 196, 255, 0.14);
+  /* ── 语义状态色（iOS 27 原生系统色阶）─────────────────────── */
+  --color-success: #30d158;
+  --color-success-bg: rgba(48, 209, 88, 0.16);
+  --color-warning: #ff9f0a;
+  --color-warning-bg: rgba(255, 159, 10, 0.16);
+  --color-warning-ink: #1f1402;
+  --color-warning-subtle: rgba(255, 159, 10, 0.1);
+  --color-error: #ff453a;
+  --color-error-bg: rgba(255, 69, 58, 0.16);
+  --color-error-surface: rgba(52, 22, 24, 0.78);
+  --color-error-surface-hover: rgba(68, 28, 30, 0.86);
+  --color-error-surface-active: rgba(84, 34, 36, 0.92);
+  --color-error-subtle: rgba(255, 69, 58, 0.1);
+  --color-error-ink: #ffffff;
+  --color-error-border: rgba(255, 69, 58, 0.36);
+  --color-destructive: #d9382e;
+  --color-on-destructive: #ffffff;
+  --color-info: #64d2ff;
+  --color-info-bg: rgba(100, 210, 255, 0.16);
 
-  /* ── Resource Type Colors（圆点、细标）──────────────────────── */
-  --color-scene: #f5b041;
-  --color-scene-bg: rgba(245, 176, 65, 0.14);
-  --color-appearance: #f27aa8;
-  --color-appearance-bg: rgba(242, 122, 168, 0.14);
-  --color-morph: #b096fa;
-  --color-morph-bg: rgba(176, 150, 250, 0.14);
-  --color-clothing: #4fcbe0;
-  --color-clothing-bg: rgba(79, 203, 224, 0.14);
-  --color-plugin: #5fd68a;
-  --color-plugin-bg: rgba(95, 214, 138, 0.14);
-  --color-texture: #ff935a;
-  --color-texture-bg: rgba(255, 147, 90, 0.14);
-  --color-asset: #a3abff;
-  --color-asset-bg: rgba(163, 171, 255, 0.14);
-  --color-hair: #d4a8ff;
-  --color-hair-bg: rgba(212, 168, 255, 0.14);
+  /* ── 资源类型色（柔和系统色调，用于圆点、图标徽章与统计图）── */
+  --color-scene: #ff9f0a;
+  --color-scene-bg: rgba(255, 159, 10, 0.16);
+  --color-appearance: #ff375f;
+  --color-appearance-bg: rgba(255, 55, 95, 0.16);
+  --color-morph: #bf5af2;
+  --color-morph-bg: rgba(191, 90, 242, 0.16);
+  --color-clothing: #64d2ff;
+  --color-clothing-bg: rgba(100, 210, 255, 0.16);
+  --color-plugin: #30d158;
+  --color-plugin-bg: rgba(48, 209, 88, 0.16);
+  --color-texture: #ff7e47;
+  --color-texture-bg: rgba(255, 126, 71, 0.16);
+  --color-asset: #5e9eff;
+  --color-asset-bg: rgba(94, 158, 255, 0.16);
+  --color-hair: #da8fff;
+  --color-hair-bg: rgba(218, 143, 255, 0.16);
 
-  /* ── Thumbnail Placeholders ────────────────────────────────── */
-  --thumb-scene: #4a3524;
-  --thumb-appearance: #46263a;
-  --thumb-clothing: #21384a;
-  --thumb-hair: #3a2a4a;
-  --thumb-morph: #352a4a;
-  --thumb-texture: #4a3a22;
-  --thumb-plugin: #1e2a23;
-  --thumb-asset: #2a3240;
-  --thumb-other: #232327;
+  /* ── 无图占位底色（深钛低饱和微染）────────────────────────── */
+  --thumb-scene: #292219;
+  --thumb-appearance: #291c24;
+  --thumb-clothing: #18252e;
+  --thumb-hair: #241e2e;
+  --thumb-morph: #221d2e;
+  --thumb-texture: #2a2119;
+  --thumb-plugin: #17261f;
+  --thumb-asset: #192230;
+  --thumb-other: #191c24;
 
-  /* ── Borders（分隔线与输入焦点）───────────────────────────── */
-  --border-subtle: rgba(255, 255, 255, 0.05);
-  --border-default: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.12);
-  --border-accent: rgba(255, 138, 92, 0.45);
-  --divider: #232327;
+  /* ── 细腻微描边与窗口外框高光 ─────────────────────────────── */
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --border-default: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --border-control: rgba(255, 255, 255, 0.2);
+  --border-accent: rgb(198 143 221 / 52%);
+  --border-menu: rgba(255, 255, 255, 0.18);
+  --divider: rgba(255, 255, 255, 0.07);
+  --window-frame-border: rgba(255, 255, 255, 0.11);
+  --hairline-panel:
+    inset 0 0 0 1px var(--border-subtle),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --hairline-control:
+    inset 0 0 0 1px var(--border-default),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --hairline-keycap:
+    inset 0 -1px 0 var(--border-strong),
+    inset 0 0 0 1px var(--border-default);
+  --button-primary-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.36),
+    0 2px 8px rgb(93 50 133 / 20%);
 
-  /* ── Spacing ───────────────────────────────────────────────── */
+  /* ── 间距刻度（4px / 8pt 网格）──────────────────────────────── */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -101,108 +131,153 @@
   --space-12: 48px;
   --space-16: 64px;
 
-  /* ── Layout spacing（语义间距：布局层只用这些，不写 px）──────── */
-  --space-page-x: var(--space-6);   /* 24 页面左右内边距，PageHeader 与内容共用 */
-  --space-page-y: var(--space-5);   /* 20 页头下方到第一块内容 */
-  --space-section: var(--space-6);  /* 24 大区块之间（统计行 / 双栏 / 区块） */
-  --space-stack: var(--space-3);    /* 12 区块标题到内容 */
-  --space-grid: var(--space-4);     /* 16 卡片网格、磁贴之间 */
+  /* ── 语义布局间距 ─────────────────────────────────────────── */
+  --space-page-x: var(--space-6);   /* 24 页面左右内边距 */
+  --space-page-y: var(--space-5);   /* 20 页头下方到首块内容 */
+  --space-section: var(--space-5);  /* 20 大区块间距 */
+  --space-stack: var(--space-3);    /* 12 标题到内容 */
+  --space-grid: var(--space-4);     /* 16 卡片网格间距 */
   --space-panel: var(--space-5);    /* 20 面板内边距 */
-  --space-item: var(--space-2);     /* 8 列表行之间、同组控件之间 */
-  --focus-room: var(--space-1);     /* 4 滚动容器为选中外环和键盘焦点预留，需配合等量负 margin */
+  --space-item: var(--space-2);     /* 8 同组控件、列表行间距 */
+  --focus-room: var(--space-1);     /* 4 滚动容器为焦点环预留 */
 
-  /* ── Border Radius ─────────────────────────────────────────── */
-  --radius-none: 0; /* Flat table edges and layout resets retain their existing geometry. */
-  --radius-xs: 6px;
-  --radius-checkbox: 4px;   /* 勾选框：明显的方角，避免和圆形单选框混淆 */
+  /* ── iOS 27 / macOS Tahoe 同心圆润连续曲率圆角体系 ────────── */
+  --radius-none: 0;
+  --radius-window: 12px;
+  --radius-checkbox: 6px;
+  --radius-xs: 8px;
+  --radius-control-sm: 9999px;
+  --radius-segment-item: 9999px;
+  --radius-control: 12px;
+  --radius-pill: 9999px;
   --radius-sm: 10px;
+  --radius-thumbnail: 10px;
+  --radius-icon: 12px;
   --radius-md: 14px;
-  --radius-lg: 18px;
-  --radius-xl: 24px;
-  --radius-card: 16px;
-  --radius-shell: 20px;
+  --radius-card: 18px;
+  --radius-lg: 20px;
+  --radius-panel: 20px;
+  --radius-shell: 22px;
+  --radius-xl: 26px;
+  --radius-island: 28px;
+  --radius-glass: 32px;
+  --radius-dock: 9999px;
+  --radius-progress: 9999px;
   --radius-full: 9999px;
-  --radius-control: 10px;    /* 按钮、输入框、下拉框、分段控件（40/44 高） */
-  --radius-control-sm: 8px;  /* 32 高的小按钮、筛选片 */
 
-  /* ── Shadows（仅浮层）─────────────────────────────────────── */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-md: 0 12px 28px rgba(0, 0, 0, 0.45);
-  --shadow-lg: 0 24px 80px rgba(0, 0, 0, 0.6);
-  --shadow-float: var(--shadow-lg);
-  --focus-ring: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--text-primary);
+  /* ── 阴影与键盘焦点环 ─────────────────────────────────────── */
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.42);
+  --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.56);
+  --shadow-float: var(--surface-shadow);
+  --focus-ring: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--accent-primary);
   --ring-selected: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--accent-primary);
 
-  /* ── Glass Effects（保留变量名兼容，但去掉 blur）──────────── */
-  --glass-bg: #19191c;
-  --glass-bg-heavy: #1f1f22;
-  --glass-blur: none;
-  --glass-blur-light: none;
-  --glass-blur-heavy: none;
-  --glass-border: 1px solid transparent;
-  --glass-shadow: none;
-  --glass-shadow-lg: var(--shadow-lg);
-  --glass-panel-bg: #19191c;
-  --glass-sidebar-bg: #141416;
-  --glass-toolbar-bg: #111113;
+  --shimmer-sheen: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.08) 50%,
+    transparent 100%
+  );
 
-  /* ── Typography ────────────────────────────────────────────── */
+  /* ── 空间悬浮岛、全画幅卡片暗渐变铭牌 ───── */
+  --spatial-sidebar-offset: 0px;
+  --spatial-top-clearance: 0px;
+  --floating-edge: var(--space-4);
+  --spatial-bottom-clearance: calc(var(--floating-edge) + var(--space-12) + var(--space-4));
+  --ambient-top-fade: linear-gradient(
+    180deg,
+    rgba(10, 11, 14, 0.84) 0%,
+    rgba(10, 11, 14, 0.28) 65%,
+    rgba(10, 11, 14, 0) 100%
+  );
+  --card-scrim-gradient: linear-gradient(
+    180deg,
+    rgba(8, 10, 14, 0) 0%,
+    rgba(8, 10, 14, 0.52) 44%,
+    rgba(8, 10, 14, 0.9) 100%
+  );
+  --card-scrim-text: #f7f8fc;
+  --card-scrim-meta: rgba(235, 239, 248, 0.78);
+
+  /* ── 兼容旧版玻璃变量名 ───────────────────────────────────── */
+  --glass-bg: var(--material-floating);
+  --glass-bg-heavy: var(--material-floating);
+  --glass-blur: var(--surface-backdrop);
+  --glass-blur-light: var(--surface-backdrop);
+  --glass-blur-heavy: var(--surface-backdrop);
+  --glass-border: 1px solid var(--border-subtle);
+  --glass-shadow: var(--hairline-panel);
+  --glass-shadow-lg: var(--surface-shadow);
+  --glass-panel-bg: var(--bg-elevated);
+  --glass-sidebar-bg: var(--material-floating);
+  --glass-toolbar-bg: var(--bg-surface);
+
+  /* ── 字体与字重（Apple SF Pro 优先桌面栈，克制收敛在 400-600）── */
   --font-family:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text',
     'Manrope Variable', 'Manrope', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace;
+  --font-mono: 'SF Mono', 'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace;
 
   --text-xs: 11px;
-  --text-sm: 12px;
-  --text-base: 13px;
+  --text-caption: 11.5px;
+  --text-sm: 12.5px;
+  --text-tooltip: 12.5px;
+  --text-base: 13.5px;
+  --text-description: 13.5px;
   --text-md: 14px;
   --text-lg: 16px;
+  --text-dialog: 18px;
   --text-xl: 20px;
   --text-2xl: 24px;
   --text-3xl: 28px;
+  --text-stat: 28px;
 
-  --leading-tight: 1.25;
+  --leading-tight: 1.24;
   --leading-normal: 1.5;
-  --leading-relaxed: 1.65;
+  --leading-relaxed: 1.62;
 
   --font-normal: 400;
   --font-medium: 500;
   --font-semibold: 600;
-  --font-bold: 700;
-  --font-heavy: 800;
+  --font-bold: 600;
+  --font-heavy: 600;
 
-  /* ── Transitions ───────────────────────────────────────────── */
-  --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
-  --ease-out: cubic-bezier(0, 0, 0.15, 1);
+  /* ── 高性能动效曲线与时长（微交互 100-200ms，过渡 200-300ms）── */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
-  --ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-spring-snappy: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --ease-spring-gentle: cubic-bezier(0.22, 1.18, 0.36, 1);
+  --ease-bounce: var(--ease-spring-snappy);
 
-  --duration-fast: 120ms;
-  --duration-base: 200ms;
-  --duration-slow: 300ms;
-  --duration-slower: 400ms;
+  --duration-instant: 100ms;
+  --duration-fast: 150ms;
+  --duration-base: 220ms;
+  --duration-slow: 280ms;
+  --duration-slower: 300ms;
 
-  /* ── Transition shorthands（兼容旧代码）─────────────────── */
-  --transition-fast: var(--duration-fast) var(--ease);
-  --transition-normal: var(--duration-base) var(--ease);
-  --transition-slow: var(--duration-slow) var(--ease);
+  --transition-fast: var(--duration-fast) var(--ease-out);
+  --transition-normal: var(--duration-base) var(--ease-out);
+  --transition-slow: var(--duration-slow) var(--ease-out);
 
-  /* ── Layout Dimensions ─────────────────────────────────────── */
-  --control-h-sm: 32px;
-  --control-h-md: 40px;
-  --control-h-lg: 44px;
+  /* ── 布局尺寸（iPadOS 27 / macOS Tahoe 桌面舒展尺度）────────── */
+  --control-h-sm: 30px;
+  --control-h-md: 36px;
+  --control-h-lg: 40px;
   --app-gutter: 8px;
   --sidebar-width: 76px;
   --sidebar-collapsed-width: 76px;
   --toolbar-height: 48px;
-  --titlebar-height: 38px;
+  --titlebar-height: 44px;
 
-  /* 资源卡片统一尺寸；整卡比例包含底部 56px 信息条。 */
-  --resource-card-width: 255px; /* minimum; resource-grid distributes remaining space */
+  /* 资源卡片统一尺寸；整卡比例保持 45:32 */
+  --resource-card-width: 255px;
   --resource-card-ratio: 45 / 32;
   --resource-card-info-h: 56px;
   --resource-inspector-width: 440px;
 
-  /* ── Z-Index Scale ─────────────────────────────────────────── */
+  /* ── 层级 Z-Index ─────────────────────────────────────────── */
   --z-base: 0;
   --z-surface: 10;
   --z-sidebar: 100;
@@ -213,104 +288,110 @@
   --z-modal: 500;
   --z-overlay: 600;
   --z-toast: 700;
-
-  /* Detailed component tokens from UI spec sections 3–6. */
-  --color-error-surface-active: #451f1c;
-  --color-error-subtle: rgba(255, 122, 110, 0.08);
-  --color-error-ink: #2a0b08;
-  --color-error-border: #4a2522;
-  --color-destructive: #c8372b;
-  --color-on-destructive: #ffffff;
-  --color-warning-subtle: rgba(245, 196, 81, 0.08);
-  --bg-input-disabled: #161618;
-  --bg-image-hover: rgba(10, 10, 11, 0.42);
-  --text-image-placeholder: rgba(255, 255, 255, 0.16);
-  --border-control: #3a3a3f;
-  --border-menu: rgba(255, 255, 255, 0.06);
-  --radius-icon: 12px;
-  --radius-thumbnail: 9px;
-  --radius-progress: 2px;
-  --text-caption: 11.5px;
-  --text-tooltip: 12.5px;
-  --text-description: 13.5px;
-  --text-dialog: 18px;
-  --text-stat: 30px;
 }
 
 /* ============================================================
-   Light Theme Tokens
+   浅色主题令牌（浅灰工作区与浮层）
    ============================================================ */
 :root.light-theme {
-  --bg-base: #f5f5f7;
-  --bg-surface: #ffffff;
-  --bg-elevated: #fcfcfd;
-  --bg-hover: #e8e8ed;
-  --bg-active: #d2d2d7;
-  --bg-overlay: rgba(245, 245, 247, 0.75);
-  --bg-input: rgba(0, 0, 0, 0.04);
-  --bg-subtle: rgba(0, 0, 0, 0.03);
-  --bg-control: var(--bg-hover);
-  --bg-control-hover: var(--bg-active);
-  --bg-menu: var(--glass-bg-heavy);
-  --bg-ghost-hover: rgba(0, 0, 0, 0.05);
-  --bg-ghost-active: rgba(0, 0, 0, 0.09);
-  --bg-on-image: rgba(255, 255, 255, 0.9);
+  --bg-base: #f2f2f7;
+  --bg-surface: #f5f6fa;
+  --bg-elevated: #ffffff;
+  --bg-hover: #ebedf3;
+  --bg-active: #dfe3ec;
+  --bg-overlay: rgba(15, 18, 28, 0.28);
+  --bg-input: rgba(118, 118, 128, 0.12);
+  --bg-input-disabled: rgba(118, 118, 128, 0.07);
+  --bg-subtle: rgba(15, 20, 32, 0.035);
+  --bg-control: rgba(118, 118, 128, 0.14);
+  --bg-control-hover: rgba(118, 118, 128, 0.22);
+  --bg-menu: rgba(255, 255, 255, 0.74);
+  --bg-ghost-hover: rgba(15, 20, 32, 0.055);
+  --bg-ghost-active: rgba(15, 20, 32, 0.1);
+  --bg-on-image: rgba(255, 255, 255, 0.78);
+  --bg-image-hover: rgba(15, 20, 32, 0.1);
 
-  --text-primary: #1d1d1f;
-  --text-secondary: #86868b;
-  --text-tertiary: #6e6e73;
-  --text-disabled: #a1a1a6;
+  --text-primary: #14171f;
+  --text-muted-strong: #2b303c;
+  --text-secondary: #586070;
+  --text-tertiary: #757e8f;
+  --text-disabled: #a5acb8;
   --text-inverse: #ffffff;
-  --text-muted-strong: var(--text-primary);
+  --text-image-placeholder: #74717a;
 
-  --accent-primary: #c2521f;
-  --accent-primary-hover: color-mix(in srgb, var(--accent-primary) 85%, var(--text-inverse));
-  --accent-primary-active: color-mix(in srgb, var(--accent-primary) 90%, var(--text-primary));
-  --accent-secondary: var(--accent-primary);
-  --accent-secondary-hover: var(--accent-primary-hover);
-  --accent-gradient: var(--accent-primary);
-  --accent-muted: rgba(194, 82, 31, 0.12);
-  --accent-subtle: rgba(194, 82, 31, 0.06);
-  --accent-ink: #ffffff;
+  --accent-primary: #78388e;
+  --accent-primary-hover: #652779;
+  --accent-muted: rgb(132 62 154 / 14%);
+  --accent-subtle: rgb(132 62 154 / 8%);
 
-  /* 浅色主题沿用原有表面层级，新令牌复用或混合既有颜色。 */
-  --color-warning-ink: #241a02;
-  --color-error-surface: var(--color-error-bg);
-  --color-error-surface-hover: color-mix(in srgb, var(--color-error) 20%, var(--bg-surface));
-  --thumb-scene: color-mix(in srgb, var(--color-scene) 14%, var(--bg-elevated));
-  --thumb-appearance: color-mix(in srgb, var(--color-appearance) 14%, var(--bg-elevated));
-  --thumb-clothing: color-mix(in srgb, var(--color-clothing) 14%, var(--bg-elevated));
-  --thumb-hair: color-mix(in srgb, var(--color-hair) 14%, var(--bg-elevated));
-  --thumb-morph: color-mix(in srgb, var(--color-morph) 14%, var(--bg-elevated));
-  --thumb-texture: color-mix(in srgb, var(--color-texture) 14%, var(--bg-elevated));
-  --thumb-plugin: color-mix(in srgb, var(--color-plugin) 14%, var(--bg-elevated));
-  --thumb-asset: color-mix(in srgb, var(--color-asset) 14%, var(--bg-elevated));
+  --color-success: #236b3a;
+  --color-success-bg: rgba(52, 199, 89, 0.14);
+  --color-warning: #ff9500;
+  --color-warning-bg: rgba(255, 149, 0, 0.14);
+  --color-warning-ink: #241802;
+  --color-error: #b42c34;
+  --color-error-bg: rgba(255, 59, 48, 0.12);
+  --color-error-surface: rgba(254, 242, 242, 0.9);
+  --color-error-surface-hover: rgba(254, 226, 226, 0.95);
+  --color-error-surface-active: rgba(254, 202, 202, 0.98);
+  --color-error-border: rgba(255, 59, 48, 0.28);
+  --color-error-ink: #ffffff;
+  --color-info: #146785;
+  --color-info-bg: rgba(50, 173, 230, 0.14);
+
+  --thumb-scene: color-mix(in srgb, var(--color-scene) 12%, var(--bg-elevated));
+  --thumb-appearance: color-mix(in srgb, var(--color-appearance) 12%, var(--bg-elevated));
+  --thumb-clothing: color-mix(in srgb, var(--color-clothing) 12%, var(--bg-elevated));
+  --thumb-hair: color-mix(in srgb, var(--color-hair) 12%, var(--bg-elevated));
+  --thumb-morph: color-mix(in srgb, var(--color-morph) 12%, var(--bg-elevated));
+  --thumb-texture: color-mix(in srgb, var(--color-texture) 12%, var(--bg-elevated));
+  --thumb-plugin: color-mix(in srgb, var(--color-plugin) 12%, var(--bg-elevated));
+  --thumb-asset: color-mix(in srgb, var(--color-asset) 12%, var(--bg-elevated));
   --thumb-other: var(--bg-hover);
-  --color-error-surface-active: color-mix(in srgb, var(--color-error) 28%, var(--bg-surface));
-  --color-error-border: var(--color-error);
-  --bg-input-disabled: var(--bg-base);
-  --border-control: var(--text-tertiary);
-  --border-menu: var(--border-default);
 
-  --border-subtle: rgba(0, 0, 0, 0.05);
-  --border-default: rgba(0, 0, 0, 0.08);
-  --border-strong: rgba(0, 0, 0, 0.12);
-  --border-accent: rgba(194, 82, 31, 0.3);
-  --divider: var(--border-default);
+  --border-subtle: rgba(20, 23, 31, 0.07);
+  --border-default: rgba(20, 23, 31, 0.12);
+  --border-strong: rgba(20, 23, 31, 0.18);
+  --border-control: rgba(20, 23, 31, 0.2);
+  --border-accent: rgb(121 62 146 / 44%);
+  --border-menu: rgba(20, 23, 31, 0.1);
+  --divider: rgba(20, 23, 31, 0.07);
+  --window-frame-border: rgba(20, 23, 31, 0.09);
+  --hairline-panel:
+    inset 0 0 0 1px var(--border-subtle),
+    0 2px 8px rgba(15, 20, 32, 0.04);
+  --hairline-control:
+    inset 0 0 0 1px var(--border-default),
+    0 1px 2px rgba(15, 20, 32, 0.03);
+  --hairline-keycap:
+    inset 0 -1px 0 var(--border-strong),
+    inset 0 0 0 1px var(--border-default);
+  --button-primary-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.36),
+    0 2px 8px rgb(93 50 133 / 14%);
 
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
-  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08);
-  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.12);
+  --shadow-sm: 0 2px 6px rgba(15, 20, 32, 0.06);
+  --shadow-md: 0 10px 26px rgba(15, 20, 32, 0.1);
+  --shadow-lg: 0 20px 48px rgba(15, 20, 32, 0.14);
 
-  --glass-bg: #ffffff;
-  --glass-bg-heavy: #fafafa;
-  --glass-blur: none;
-  --glass-blur-light: none;
-  --glass-blur-heavy: none;
-  --glass-border: 1px solid rgba(0, 0, 0, 0.08);
-  --glass-shadow: var(--shadow-md);
-  --glass-shadow-lg: var(--shadow-lg);
-  --glass-panel-bg: #ffffff;
-  --glass-sidebar-bg: #ffffff;
-  --glass-toolbar-bg: #ffffff;
+  --shimmer-sheen: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 100%
+  );
+  --ambient-top-fade: linear-gradient(
+    180deg,
+    rgba(245, 246, 250, 0.86) 0%,
+    rgba(245, 246, 250, 0.24) 68%,
+    rgba(245, 246, 250, 0) 100%
+  );
+  --card-scrim-gradient: linear-gradient(
+    180deg,
+    rgba(12, 14, 20, 0) 0%,
+    rgba(12, 14, 20, 0.52) 44%,
+    rgba(12, 14, 20, 0.88) 100%
+  );
+  --card-scrim-text: #f7f8fc;
+  --card-scrim-meta: rgba(240, 242, 248, 0.84);
 }

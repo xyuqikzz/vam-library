@@ -63,15 +63,6 @@
               </button>
               <p v-if="!filteredGroups.length" class="dedup-no-match">{{ t('deduplication.noMatchingGroups') }}</p>
             </div>
-            <nav v-if="pageCount > 1" class="dedup-pagination" :aria-label="t('deduplication.groupPages')">
-              <span class="dedup-meta">{{ currentPage }} / {{ pageCount }}</span>
-              <div class="dedup-pager">
-                <UiButton size="sm" variant="ghost" icon="chevrons-left" icon-only :aria-label="t('deduplication.firstPage')" :disabled="currentPage <= 1" @click="currentPage = 1" />
-                <UiButton size="sm" variant="ghost" icon="chevron-left" icon-only :aria-label="t('deduplication.previousPage')" :disabled="currentPage <= 1" @click="currentPage--" />
-                <UiButton size="sm" variant="ghost" icon="chevron-right" icon-only :aria-label="t('deduplication.nextPage')" :disabled="currentPage >= pageCount" @click="currentPage++" />
-                <UiButton size="sm" variant="ghost" icon="chevrons-right" icon-only :aria-label="t('deduplication.lastPage')" :disabled="currentPage >= pageCount" @click="currentPage = pageCount" />
-              </div>
-            </nav>
           </aside>
 
           <section v-if="activeGroup" class="dedup-comparison" :aria-label="activeGroup.resource_path">
@@ -132,6 +123,15 @@
             <UiButton variant="primary" :disabled="busy || (!cleanupList.length && !archiveList.length)" @click="openPlan">{{ t('deduplication.reviewPlan') }}</UiButton>
           </div>
         </div>
+        <nav v-if="pageCount > 1" class="floating-pagination obsidian-surface" :aria-label="t('deduplication.groupPages')">
+          <span class="dedup-meta">{{ currentPage }} / {{ pageCount }}</span>
+          <div class="dedup-pager">
+            <UiButton size="sm" variant="ghost" icon="chevrons-left" icon-only :aria-label="t('deduplication.firstPage')" :disabled="currentPage <= 1" @click="currentPage = 1" />
+            <UiButton size="sm" variant="ghost" icon="chevron-left" icon-only :aria-label="t('deduplication.previousPage')" :disabled="currentPage <= 1" @click="currentPage--" />
+            <UiButton size="sm" variant="ghost" icon="chevron-right" icon-only :aria-label="t('deduplication.nextPage')" :disabled="currentPage >= pageCount" @click="currentPage++" />
+            <UiButton size="sm" variant="ghost" icon="chevrons-right" icon-only :aria-label="t('deduplication.lastPage')" :disabled="currentPage >= pageCount" @click="currentPage = pageCount" />
+          </div>
+        </nav>
       </section>
 
       <!-- 整理方案：带预览图，点开可看资源详情 -->
@@ -690,7 +690,7 @@ const icons = {
 
 <style scoped>
 .deduplication-view { display: flex; flex-direction: column; min-height: 0; }
-.dedup-setup { flex-shrink: 0; background: var(--bg-elevated); border-radius: var(--radius-lg); padding: var(--space-stack) var(--space-panel); }
+.dedup-setup { flex-shrink: 0; background: var(--bg-elevated); border-radius: var(--radius-lg); box-shadow: var(--hairline-panel); padding: var(--space-stack) var(--space-panel); }
 .dedup-setup-row, .dedup-setup-foot { display: flex; align-items: center; gap: var(--space-item); }
 .dedup-setup-row { flex-wrap: wrap; }
 .dedup-setup-row > .ui-button:last-child { margin-left: auto; }
@@ -701,7 +701,7 @@ const icons = {
 .dedup-setup-foot .dedup-help { font-size: var(--text-sm); }
 .dedup-meta { color: var(--text-tertiary); font-size: var(--text-sm); }
 .dedup-mono { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--text-sm); }
-.dedup-status { padding: var(--space-panel); border-radius: var(--radius-lg); background: var(--bg-elevated); }
+.dedup-status { padding: var(--space-panel); border-radius: var(--radius-lg); background: var(--bg-elevated); box-shadow: var(--hairline-panel); }
 .dedup-status-row { display: flex; align-items: center; gap: var(--space-item); margin-bottom: var(--space-stack); font-size: var(--text-base); }
 .dedup-status-row strong { flex: 1; }
 .dedup-status-count { margin-left: auto; color: var(--text-secondary); }
@@ -709,7 +709,7 @@ const icons = {
 .dedup-empty { display: grid; place-items: center; flex: 1; }
 .dedup-results { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-stack); }
 .dedup-workspace { display: grid; grid-template-columns: minmax(280px, 30%) minmax(0, 1fr); gap: var(--space-grid); flex: 1; min-height: 0; }
-.dedup-browser, .dedup-comparison { background: var(--bg-elevated); border-radius: var(--radius-lg); min-width: 0; min-height: 0; }
+.dedup-browser, .dedup-comparison { background: var(--bg-elevated); border-radius: var(--radius-lg); box-shadow: var(--hairline-panel); min-width: 0; min-height: 0; }
 .dedup-browser { display: flex; flex-direction: column; padding: var(--space-stack); gap: var(--space-stack); }
 .dedup-mode-filter, .dedup-group-filter { gap: var(--space-item); }
 .dedup-group-filter { display: flex; }
@@ -724,9 +724,7 @@ const icons = {
 .dedup-group-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-item); }
 .dedup-group-name { color: var(--text-primary); font-size: var(--text-base); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dedup-group-row .dedup-meta { line-height: var(--leading-normal); }
-.dedup-pagination, .dedup-pager { display: flex; align-items: center; gap: var(--space-item); }
-.dedup-pagination { justify-content: space-between; }
-.dedup-pager { gap: var(--space-1); }
+.dedup-pager { display: flex; align-items: center; gap: var(--space-1); }
 .dedup-no-match { padding: var(--space-section); color: var(--text-secondary); font-size: var(--text-base); text-align: center; }
 .dedup-comparison { display: flex; flex-direction: column; padding: var(--space-panel); gap: var(--space-item); }
 .comparison-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-stack); }
@@ -751,7 +749,7 @@ const icons = {
 .comparison-safety :deep(svg) { flex-shrink: 0; }
 .comparison-more { margin-top: var(--space-stack); }
 .dedup-rules { margin-top: var(--space-stack); font-size: var(--text-sm); color: var(--text-secondary); }
-.dedup-planbar { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--space-stack); padding: var(--space-stack) var(--space-panel); background: var(--bg-menu); border-radius: var(--radius-lg); }
+.dedup-planbar { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--space-stack); padding: var(--space-stack) var(--space-panel); background: var(--bg-elevated); box-shadow: var(--hairline-panel); border-radius: var(--radius-panel); }
 .dedup-planbar-actions { display: flex; gap: var(--space-item); flex-wrap: wrap; }
 .dedup-planbar-copy { display: flex; flex-direction: column; gap: var(--space-1); }
 .dedup-planbar-copy strong { font-size: var(--text-md); color: var(--text-primary); }

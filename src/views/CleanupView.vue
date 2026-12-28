@@ -44,29 +44,49 @@
               class="cleanup-search"
               :placeholder="t('cleanup.search')"
             />
-            <select v-if="!standaloneMode" v-model="selectedType" :aria-label="t('packages.filter')">
-              <option value="all">{{ t('packages.filterAll') }}</option>
-              <option v-for="type in resourceTypes" :key="type" :value="type">
-                {{ t(type === 'other' ? 'packages.filterOther' : `resourceType.${type}`) }}
-              </option>
-            </select>
-            <select v-model="selectedTag" class="cleanup-tag-select" :aria-label="t('cleanup.tagFilter')">
-              <option value="">{{ t('cleanup.allTags') }}</option>
-              <option v-for="tag in availableTags" :key="tag" :value="tag">
-                {{ tag }}
-              </option>
-            </select>
-            <select v-model="markFilter" :aria-label="t('cleanup.stateFilter')">
-              <option value="all">{{ t('cleanup.all') }}</option>
-              <option value="pending">{{ t('cleanup.pending') }}</option>
-              <option value="protected">{{ t('cleanup.protected') }}</option>
-              <option value="normal">{{ t('cleanup.normal') }}</option>
-            </select>
-            <select v-model="sortBy" :aria-label="t('cleanup.sort')">
-              <option value="size">{{ t('cleanup.largestFirst') }}</option>
-              <option value="imported">{{ t('cleanup.newestFirst') }}</option>
-              <option value="name">{{ t('packages.sortByName') }}</option>
-            </select>
+            <UiSelect
+              v-if="!standaloneMode"
+              v-model="selectedType"
+              class="cleanup-select-control"
+              :aria-label="t('packages.filter')"
+              :options="[
+                { value: 'all', label: t('packages.filterAll') },
+                ...resourceTypes.map((type) => ({
+                  value: type,
+                  label: t(type === 'other' ? 'packages.filterOther' : `resourceType.${type}`),
+                })),
+              ]"
+            />
+            <UiSelect
+              v-model="selectedTag"
+              class="cleanup-select-control cleanup-tag-select"
+              :aria-label="t('cleanup.tagFilter')"
+              :options="[
+                { value: '', label: t('cleanup.allTags') },
+                ...availableTags.map((tag) => ({ value: tag, label: tag })),
+              ]"
+            />
+            <UiSelect
+              v-model="markFilter"
+              class="cleanup-select-control"
+              :aria-label="t('cleanup.stateFilter')"
+              :options="[
+                { value: 'all', label: t('cleanup.all') },
+                { value: 'pending', label: t('cleanup.pending') },
+                { value: 'protected', label: t('cleanup.protected') },
+                { value: 'normal', label: t('cleanup.normal') },
+              ]"
+            />
+            <UiSelect
+              v-model="sortBy"
+              class="cleanup-select-control"
+              :aria-label="t('cleanup.sort')"
+              :options="[
+                { value: 'size', label: t('cleanup.largestFirst') },
+                { value: 'imported', label: t('cleanup.newestFirst') },
+                { value: 'name', label: t('packages.sortByName') },
+              ]"
+            />
             <UiButton
               v-if="selectedTag && unprotectedTaggedIds.length"
               variant="secondary"
@@ -196,6 +216,7 @@
 import PageHeader from '@/components/layout/PageHeader.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiChip from '@/components/ui/UiChip.vue'
+import UiSelect from '@/components/ui/UiSelect.vue'
 import type { StatusTag } from '@/components/ResourceDisplay.vue'
 import {
   ISSUE_FILTERS,
@@ -570,6 +591,7 @@ nav {
   padding: var(--space-stack) var(--space-panel);
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
+  box-shadow: var(--hairline-panel);
 }
 .issue-hint-text {
   flex: 1;

@@ -61,23 +61,21 @@
         </div>
       </template>
     </PageHeader>
-    <div class="b2-page-body">
+    <div :class="['b2-page-body', { 'has-inner-scroll': activeHubTab === 'browse' }]">
       <HubUpdatesPanel v-if="activeHubTab === 'updates'" />
       <template v-else>
-      <!-- Header Controls -->
-
-      <!-- Error State -->
-      <div v-if="error" class="hub-error-msg animate-fadeIn">
-        <Icon :size="18" name="outline-14" />
-        <span>{{ error }}</span>
-      </div>
-
       <!-- Main Content Area -->
       <div class="hub-workspace">
       <div
         :class="['hub-content-scroll', { 'is-loading': loading && filteredAndSortedResources.length > 0 }]"
         ref="scrollContainer"
       >
+        <!-- Error State -->
+        <div v-if="error" class="hub-error-msg animate-fadeIn">
+          <Icon :size="18" name="outline-14" />
+          <span>{{ error }}</span>
+        </div>
+
         <div class="hub-results-section">
           <!-- Loading Overlay -->
           <div v-if="loading && filteredAndSortedResources.length === 0" class="hub-loading-state">
@@ -96,7 +94,7 @@
           </div>
 
           <!-- Resources Grid -->
-          <div v-else-if="filteredAndSortedResources.length > 0" class="resources-grid resource-grid">
+          <div v-else-if="filteredAndSortedResources.length > 0" class="resources-grid resource-grid stagger-grid">
             <PackageCard
               v-for="item in filteredAndSortedResources"
               :key="item.resource_id"
@@ -133,12 +131,10 @@
           </div>
         </div>
       </div>
-
-      <!-- Keep pagination outside the scroll area so it stays visible without covering cards. -->
-      <!-- 与包管理等页面相同的紧凑分页：左边总数，右边页码 -->
-      <div
+      <nav
         v-if="filteredAndSortedResources.length > 0 && totalPages > 1"
-        class="hub-pagination-bar"
+        :aria-label="t('gameContent.pagination')"
+        class="hub-pagination-bar floating-pagination obsidian-surface"
       >
         <span class="pagination-info">{{ t('online.foundCount', { found: totalFound }) }}</span>
         <div class="pagination-controls">
@@ -180,7 +176,7 @@
             @click="changePage(totalPages)"
           />
         </div>
-      </div>
+      </nav>
 
       <!-- 资源详情：和本地资源详情同一个弹窗，左图右信息 -->
       <UiDetailModal
@@ -1646,7 +1642,9 @@ function hubCardType(type: string) { const key = getTypeBadgeClass(type); const 
 
 .hub-search-input {
   flex: 1;
-  transition: all var(--duration-fast) var(--ease);
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease);
 }
 
 .hub-search-input:focus {
@@ -1685,7 +1683,8 @@ function hubCardType(type: string) { const key = getTypeBadgeClass(type); const 
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding-right: var(--space-1);
+  gap: var(--space-section);
+  padding: var(--space-page-y) var(--space-page-x) var(--spatial-bottom-clearance, 84px);
 }
 
 .hub-results-section {
@@ -1741,7 +1740,7 @@ function hubCardType(type: string) { const key = getTypeBadgeClass(type); const 
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: var(--space-5) * 2;
+  padding: var(--space-10) var(--space-6);
   text-align: center;
   flex: 1;
   gap: var(--space-3);
@@ -1780,6 +1779,7 @@ function hubCardType(type: string) { const key = getTypeBadgeClass(type); const 
 /* ── Grid View ── */
 .resources-grid {
   padding: var(--focus-room);
+  margin-inline: calc(-1 * var(--focus-room));
   margin-bottom: var(--space-grid);
 }
 
@@ -1857,13 +1857,13 @@ function hubCardType(type: string) { const key = getTypeBadgeClass(type); const 
 .card-type-badge.type-clothing {
   background: var(--color-warning-bg);
   border: none;
-  color: var(--text-disabled);
+  color: var(--color-warning);
 }
 
 .card-type-badge.type-hair {
   background: var(--color-success-bg);
   border: none;
-  color: var(--text-disabled);
+  color: var(--color-success);
 }
 
 .card-type-badge.type-plugins {
@@ -1875,7 +1875,7 @@ function hubCardType(type: string) { const key = getTypeBadgeClass(type); const 
 .card-type-badge.type-morphs {
   background: var(--color-success-bg);
   border: none;
-  color: var(--text-disabled);
+  color: var(--color-success);
 }
 
 .card-type-badge.type-assets {
@@ -1926,7 +1926,7 @@ function hubCardType(type: string) { const key = getTypeBadgeClass(type); const 
 .card-pricing-badge.pricing-paid {
   background: var(--color-warning-bg);
   border: none;
-  color: var(--text-disabled);
+  color: var(--color-warning);
 }
 
 .card-info-area {
@@ -1994,19 +1994,11 @@ function hubCardType(type: string) { const key = getTypeBadgeClass(type); const 
   color: var(--color-warning);
 }
 
-/* ── Pagination Bar ── */
-.hub-pagination-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-1);
-  flex-shrink: 0;
-}
-
 .pagination-info {
-  font-size: var(--text-sm);
-  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  padding-left: var(--space-2);
 }
 
 .pagination-controls {
@@ -2043,13 +2035,11 @@ function hubCardType(type: string) { const key = getTypeBadgeClass(type); const 
 .panel-category-tag.pricing-free {
   background: var(--color-success-bg);
   color: var(--color-success);
-  border-color: var(--color-success-bg);
 }
 
 .panel-category-tag.pricing-paid {
   background: var(--color-warning-bg);
   color: var(--color-warning);
-  border-color: var(--color-warning-bg);
 }
 
 .panel-title {
@@ -2629,8 +2619,8 @@ function hubCardType(type: string) { const key = getTypeBadgeClass(type); const 
   min-height: 22px;
   padding: 0 var(--space-2);
   border-radius: var(--radius-full);
-  background: var(--bg-on-image);
-  color: var(--text-primary);
+  background: var(--material-on-image);
+  color: var(--card-scrim-text);
   font-size: var(--text-xs);
   font-weight: var(--font-bold);
   pointer-events: none;

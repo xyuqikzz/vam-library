@@ -64,6 +64,7 @@ function navigate(event: KeyboardEvent) {
   padding: 3px;
   border-radius: var(--radius-control);
   background: var(--bg-input);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
   flex-shrink: 0;
 }
 .ui-segmented :deep(button) {
@@ -71,25 +72,32 @@ function navigate(event: KeyboardEvent) {
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  height: 34px;
-  padding: 0 12px;
-  border-radius: 7px; /* 外框 10 - 内边距 3，内外圆角同心 */
-  color: var(--text-muted-strong);
-  font-size: var(--text-base);
-  font-weight: var(--font-bold);
+  height: var(--control-h-sm);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-segment-item);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-medium);
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    transform var(--duration-instant) var(--ease-spring-snappy);
 }
-/* 加上 .ui-button 提高优先级：否则 UiButton 自己的 .ghost:hover 会把选中项的白底盖掉，悬停时深色字落在深底上看不见 */
+/* 加上 .ui-button 提高优先级，避免透明按钮悬停态盖掉分段选中底 */
 .ui-segmented :deep(.ui-button:not(.selected):hover) {
-  background: var(--bg-control);
+  background: var(--bg-ghost-hover);
   color: var(--text-primary);
 }
 .ui-segmented :deep(.ui-button.selected),
 .ui-segmented :deep(.ui-button.selected:hover) {
-  background: var(--text-primary);
-  color: var(--text-inverse);
+  background: var(--obsidian-selected);
+  color: var(--text-primary);
+  font-weight: var(--font-semibold);
+  box-shadow: var(--surface-outline);
 }
 .ui-segmented :deep(button.icon-only) {
-  width: 40px;
+  width: 32px;
   padding: 0;
 }
 .ui-segmented-count {

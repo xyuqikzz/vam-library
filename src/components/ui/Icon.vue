@@ -20,6 +20,7 @@ const scale = computed(() =>
 </script>
 <template>
   <svg
+    :data-icon="name"
     :width="size"
     :height="size"
     viewBox="0 0 24 24"

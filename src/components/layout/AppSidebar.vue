@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import Icon from '@/components/ui/Icon.vue'
 import UiMenu, { type MenuItem } from '@/components/ui/UiMenu.vue'
+import UiButton from '@/components/ui/UiButton.vue'
 import type { IconName } from '@/components/ui/icons'
 import { useNotification } from '@/composables/useNotification'
-
-import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, onMounted, onUnmounted, useId } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { invoke } from '@tauri-apps/api/core'
 import { useDownloadStore } from '@/stores/download'
 import { useAppStore } from '@/stores/app'
+
+defineEmits<{ openCommand: [] }>()
 
 const router = useRouter()
 const route = useRoute()
@@ -19,7 +21,6 @@ const notify = useNotification()
 const downloadStore = useDownloadStore()
 const appStore = useAppStore()
 const activeAndPendingCount = computed(() => downloadStore.activeAndPendingCount)
-
 const isLaunching = ref(false)
 
 async function startVamGame() {
@@ -41,26 +42,19 @@ async function startVamGame() {
 }
 
 onMounted(() => {
+  document.addEventListener('pointerdown', outsideDock)
   downloadStore.startListeners()
   downloadStore.fetchQueue()
 })
 
 onUnmounted(() => {
+  document.removeEventListener('pointerdown', outsideDock)
   downloadStore.stopListeners()
 })
 
-interface NavItem { route: string; label: string; short: string; icon: IconName }
-const browseItems = computed<NavItem[]>(() => [
-  { route: '/dashboard', label: t('sidebar.dashboard'), short: t('sidebar.short.dashboard'), icon: 'dashboard' },
-  { route: '/packages', label: t('sidebar.packages'), short: t('sidebar.short.packages'), icon: 'package' },
-  { route: '/statistics', label: t('sidebar.statistics'), short: t('sidebar.short.statistics'), icon: 'chart' },
-])
-const resourcesItems = computed<NavItem[]>(() => [
-  { route: '/appearances', label: t('sidebar.appearances'), short: t('sidebar.short.appearances'), icon: 'user' },
-  { route: '/scenes', label: t('sidebar.scenes'), short: t('sidebar.short.scenes'), icon: 'star' },
-  { route: '/online', label: t('sidebar.onlineHub'), short: t('sidebar.short.online'), icon: 'globe' },
-  { route: '/download', label: t('sidebar.downloadCenter'), short: t('sidebar.short.download'), icon: 'download' },
-])
+const libraryRoutes = ['/packages', '/appearances', '/scenes']
+const onlineRoutes = ['/online', '/download']
+
 const toolMenuItems = computed<MenuItem[]>(() => [
   { value: '/profiles', label: t('sidebar.profiles'), icon: 'play' },
   { value: '/dependency-completion', label: t('sidebar.dependencyCompletion'), icon: 'link' },
@@ -71,203 +65,292 @@ const toolMenuItems = computed<MenuItem[]>(() => [
   { value: '/vam-prefs', label: t('sidebar.vamPrefs'), icon: 'settings' },
   { value: '/trash', label: t('sidebar.trash'), icon: 'trash' },
 ])
-const toolsOpen = ref(false)
-const toolsAnchor = ref<HTMLElement | null>(null)
-const toolsActive = computed(() => toolMenuItems.value.some(item => isActive(item.value)))
-const toolsPosition = ref<{ x?: number; y?: number }>({})
-function toggleTools(event: MouseEvent) {
-  const button = event.currentTarget as HTMLElement
-  toolsAnchor.value = button
-  // 浮层贴着整条侧边栏的右缘弹出（而不是按钮右缘），顶部与「工具」按钮对齐
-  const rail = (button.closest('.app-sidebar') as HTMLElement | null)?.getBoundingClientRect()
-  const rect = button.getBoundingClientRect()
-  toolsPosition.value = { x: (rail?.right ?? rect.right) + 8, y: rect.top }
-  toolsOpen.value = !toolsOpen.value
-}
-function navigate(path: string) {
-  toolsOpen.value = false
-  router.push(path)
+
+interface DockItem {
+  id: string
+  route: string
+  label: string
+  icon: IconName
+  match: (path: string) => boolean
+  badge?: number
 }
 
-function isActive(path: string): boolean {
-  return route.path === path
+const primaryDockItems = computed<DockItem[]>(() => [
+  {
+    id: 'dashboard',
+    route: '/dashboard',
+    label: t('sidebar.dashboard'),
+    icon: 'dashboard',
+    match: (p) => p === '/dashboard',
+  },
+  {
+    id: 'library',
+    route: '/packages',
+    label: t('spatial.domainLibrary'),
+    icon: 'package',
+    match: (p) => libraryRoutes.includes(p),
+  },
+  {
+    id: 'online',
+    route: '/online',
+    label: t('spatial.domainOnline'),
+    icon: 'globe',
+    match: (p) => onlineRoutes.includes(p),
+    badge: activeAndPendingCount.value,
+  },
+  {
+    id: 'statistics',
+    route: '/statistics',
+    label: t('sidebar.statistics'),
+    icon: 'chart',
+    match: (p) => p === '/statistics',
+  },
+])
+
+const toolsOpen = ref(false)
+const toolsAnchor = ref<HTMLElement | null>(null)
+const toolsActive = computed(() => toolMenuItems.value.some((item) => route.path === item.value))
+
+const dock = ref<HTMLElement | null>(null)
+const trigger = ref<HTMLButtonElement | null>(null)
+const panelId = useId()
+const hovered = ref(false)
+const keyboardFocus = ref(false)
+const touchOpen = ref(false)
+const expanded = computed(() => hovered.value || keyboardFocus.value || toolsOpen.value || touchOpen.value)
+
+function activateTrigger(event: MouseEvent) {
+  // A first tap reveals the same navigation that a mouse can reach by hovering.
+  if ('pointerType' in event && event.pointerType === 'touch' && !touchOpen.value) {
+    touchOpen.value = true
+    return
+  }
+  void startVamGame()
+}
+
+function enterDock(event: PointerEvent) {
+  if (event.pointerType !== 'touch') hovered.value = true
+}
+function trackFocus(event: FocusEvent) {
+  keyboardFocus.value = event.target instanceof HTMLElement && event.target.matches(':focus-visible')
+}
+function leaveFocus(event: FocusEvent) {
+  if (!dock.value?.contains(event.relatedTarget as Node | null)) keyboardFocus.value = false
+}
+function closeDock() {
+  trigger.value?.focus({ preventScroll: true })
+  hovered.value = keyboardFocus.value = touchOpen.value = toolsOpen.value = false
+}
+function outsideDock(event: PointerEvent) {
+  if (!touchOpen.value || dock.value?.contains(event.target as Node)) return
+  if (toolsOpen.value && event.target instanceof Element && event.target.closest('[role="menu"]')) return
+  touchOpen.value = false
+}
+
+function toggleTools(event: MouseEvent) {
+  toolsAnchor.value = event.currentTarget as HTMLElement
+  toolsOpen.value = !toolsOpen.value
+}
+
+function navigate(path: string) {
+  toolsOpen.value = false
+  touchOpen.value = false
+  router.push(path)
 }
 </script>
+
 <template>
-  <aside class="app-sidebar">
-    <nav class="sidebar-nav" :aria-label="t('app.name')">
-      <div v-for="(group, index) in [browseItems, resourcesItems]" :key="index" class="nav-group">
-        <button
-          v-for="item in group"
-          :key="item.route"
-          type="button"
-          class="nav-item"
-          :class="{ active: isActive(item.route) }"
-          :aria-label="item.label"
-          :aria-current="isActive(item.route) ? 'page' : undefined"
-          :title="item.label"
-          @click="navigate(item.route)"
-        >
-          <span class="nav-icon">
-            <Icon :name="item.icon" />
-            <span v-if="item.route === '/download' && activeAndPendingCount > 0" class="nav-badge">
-              {{ activeAndPendingCount }}
-            </span>
-          </span>
-          <span class="nav-label">{{ item.short }}</span>
-        </button>
+  <aside
+    ref="dock"
+    class="app-sidebar"
+    :class="{ 'dock-open': expanded, 'dock-immediate': keyboardFocus || touchOpen }"
+    @pointerenter="enterDock"
+    @pointerleave="hovered = false"
+    @focusin="trackFocus"
+    @focusout="leaveFocus"
+    @keydown.esc.stop.prevent="closeDock"
+  >
+    <button
+      ref="trigger"
+      type="button"
+      class="dock-trigger"
+      :aria-label="t('sidebar.startGame')"
+      :title="t('sidebar.startGame')"
+      :aria-busy="isLaunching || undefined"
+      :aria-disabled="isLaunching"
+      :aria-expanded="expanded"
+      :aria-controls="panelId"
+      @keydown.right.prevent="keyboardFocus = true"
+      @click="activateTrigger"
+    >
+      <span v-if="isLaunching" class="spinner-ring sm" aria-hidden="true" />
+      <Icon v-else name="play" :size="24" />
+    </button>
+    <div class="dock-window">
+      <div :id="panelId" class="dock-flyout obsidian-surface" :inert="!expanded || undefined">
+        <nav class="dock-panel" :aria-label="t('spatial.navigation')">
+          <UiButton
+            v-for="item in primaryDockItems" :key="item.id" class="dock-tab"
+            :class="{ active: item.match(route.path) }" variant="ghost" icon-only :icon="item.icon"
+            :aria-label="item.badge ? item.label + ' · ' + item.badge : item.label"
+            :aria-current="item.match(route.path) ? 'page' : undefined"
+            @click="navigate(item.route)"
+          >
+            <span v-if="item.badge" class="dock-badge" aria-hidden="true">{{ item.badge > 99 ? '99+' : item.badge }}</span>
+          </UiButton>
+          <UiButton
+            class="dock-tab" :class="{ active: toolsActive || toolsOpen }"
+            variant="ghost" icon-only icon="tools" :aria-label="t('spatial.domainTools')"
+            aria-haspopup="menu" :aria-expanded="toolsOpen" @click="toggleTools"
+          />
+          <UiButton
+            class="dock-tab" :class="{ active: route.path === '/settings' }"
+            variant="ghost" icon-only icon="settings" :aria-label="t('sidebar.settings')"
+            :aria-current="route.path === '/settings' ? 'page' : undefined" @click="navigate('/settings')"
+          />
+        </nav>
       </div>
-      <div class="nav-group">
-        <button
-          type="button"
-          class="nav-item"
-          :class="{ active: toolsActive || toolsOpen }"
-          aria-haspopup="menu"
-          :aria-expanded="toolsOpen"
-          :aria-label="t('ui.tools')"
-          @click="toggleTools"
-        >
-          <span class="nav-icon"><Icon name="tools" /></span>
-          <span class="nav-label">{{ t('sidebar.short.tools') }}</span>
-        </button>
-      </div>
-    </nav>
-    <div class="sidebar-bottom">
-      <button
-        type="button"
-        class="nav-item start-game-btn"
-        :disabled="isLaunching"
-        :aria-label="t('sidebar.startGame')"
-        :title="t('sidebar.startGame')"
-        @click="startVamGame"
-      >
-        <span class="nav-icon"><Icon name="play" :size="22" /></span>
-        <span class="nav-label">
-          {{ isLaunching ? t('onDemand.running') : t('sidebar.short.startGame') }}
-        </span>
-      </button>
-      <button
-        type="button"
-        class="nav-item"
-        :class="{ active: isActive('/settings') }"
-        :aria-current="isActive('/settings') ? 'page' : undefined"
-        :title="t('sidebar.settings')"
-        @click="navigate('/settings')"
-      >
-        <span class="nav-icon"><Icon name="settings" /></span>
-        <span class="nav-label">{{ t('sidebar.short.settings') }}</span>
-      </button>
     </div>
+
     <UiMenu
-      v-model:open="toolsOpen"
-      :anchor="toolsAnchor"
-      :items="toolMenuItems"
-      :label="t('ui.tools')"
-      :x="toolsPosition.x"
-      :y="toolsPosition.y"
-      @select="navigate($event.value)"
+      v-model:open="toolsOpen" :anchor="toolsAnchor" :items="toolMenuItems"
+      :label="t('spatial.domainTools')" @select="navigate($event.value)"
     />
   </aside>
 </template>
+
 <style scoped>
 .app-sidebar {
-  display: flex;
-  flex-direction: column;
-  width: var(--sidebar-width);
-  height: 100%;
-  min-height: 0;
-  padding: var(--space-3) var(--space-2) var(--space-4);
-  border-radius: var(--radius-shell);
-  background: var(--glass-sidebar-bg);
-  flex-shrink: 0;
-  z-index: var(--z-sidebar);
+  --dock-size: var(--space-12);
+  --dock-step: var(--space-10);
+  --dock-time: 145ms;
+  --dock-ease: cubic-bezier(.22, .72, .22, 1);
+  position: fixed;
+  left: var(--space-page-x);
+  bottom: var(--floating-edge);
+  z-index: var(--z-titlebar);
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-page-x));
+  pointer-events: none;
 }
-.sidebar-nav {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  scrollbar-width: none;
+.dock-open {
+  --dock-time: 230ms;
+  pointer-events: auto;
 }
-.nav-group + .nav-group::before {
+.dock-window {
+  position: relative;
+  overflow: clip;
+  border-radius: var(--radius-full);
+}
+/* The fixed left arc completes the outline while the trailing edge slides out. */
+.dock-window::after {
+  position: absolute;
   content: '';
-  display: block;
-  height: 1px;
-  margin: var(--space-2) var(--space-4);
-  background: var(--divider);
+  pointer-events: none;
+  inset: 0 auto 0 0;
+  width: var(--dock-size);
+  border-radius: var(--radius-full);
+  box-shadow: var(--surface-outline);
+  clip-path: inset(0 50% 0 0);
 }
-.nav-item {
+.dock-open .dock-window::after { opacity: 0; }
+
+.dock-flyout {
+  overflow: clip;
+  border-radius: var(--radius-full);
+  transform: translateX(calc(var(--dock-size) - 100%));
+}
+.dock-panel {
+  position: relative;
   display: flex;
-  flex-direction: column;
   align-items: center;
   gap: var(--space-1);
-  width: 100%;
-  padding: var(--space-1) 0;
-  color: var(--text-tertiary);
-  border-radius: var(--radius-icon);
+  height: var(--dock-size);
+  padding: var(--space-1) var(--space-1) var(--space-1) calc(var(--dock-size) + var(--space-2));
+  /* Counter the shell's translation so the icons and their hit targets stay anchored. */
+  transform: translateX(calc(100% - var(--dock-size)));
 }
-.nav-icon {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 32px;
-  border-radius: var(--radius-icon);
-}
-.nav-item:hover .nav-icon {
-  background: var(--bg-hover);
-}
-.nav-item.active {
-  color: var(--text-primary);
-}
-.nav-item.active .nav-icon {
-  background: var(--bg-active);
-  color: var(--accent-primary);
-}
-.nav-label {
-  width: 100%;
-  font-size: var(--text-xs);
-  font-weight: var(--font-bold);
-  line-height: 1.2;
-  text-align: center;
-  overflow-wrap: anywhere;
-}
-.nav-badge {
+.dock-open :is(.dock-flyout, .dock-panel) { transform: translateX(0); }
+.dock-panel::before {
   position: absolute;
-  top: -3px;
-  right: -2px;
+  content: '';
+  left: var(--dock-size);
+  height: var(--space-5);
+  width: 1px;
+  background: var(--border-control);
+}
+.dock-trigger {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 1;
   display: grid;
   place-items: center;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 var(--space-1);
-  border: 2px solid var(--glass-sidebar-bg);
+  width: var(--dock-size);
   border-radius: var(--radius-full);
-  background: var(--accent-primary);
+  color: var(--text-primary);
+  pointer-events: auto;
+}
+.dock-trigger :deep([data-icon='play']) { fill: currentColor; }
+.dock-trigger::before {
+  position: absolute;
+  content: '';
+  inset: var(--space-1);
+  z-index: -1;
+  border-radius: inherit;
+}
+.dock-trigger:hover::before { background: var(--bg-ghost-hover); }
+.dock-trigger:active::before { background: var(--bg-ghost-active); }
+.dock-trigger[aria-disabled='true'] { cursor: progress; }
+
+.dock-tab.ui-button.icon-only {
+  position: relative;
+  width: var(--dock-step);
+  height: var(--dock-step);
+  border-radius: var(--radius-full);
+  opacity: 0;
+}
+.dock-tab :deep(svg) { width: var(--space-6); height: var(--space-6); }
+.dock-open .dock-tab.ui-button.icon-only { opacity: 1; }
+.dock-tab.active { background: var(--obsidian-selected); color: var(--text-primary); }
+.dock-badge {
+  position: absolute;
+  inset: 0 0 auto auto;
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-full);
+  background: var(--accent-fill);
   color: var(--accent-ink);
-  font-size: var(--text-xs);
-  font-weight: var(--font-bold);
-  line-height: 1;
+  font: var(--font-semibold) var(--text-xs)/1.25 var(--font-family);
+  font-variant-numeric: tabular-nums;
 }
-.sidebar-bottom {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding-top: var(--space-2);
-  flex-shrink: 0;
+
+@media (any-hover: hover) and (any-pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion-level='reduced'], [data-motion-level='performance']) .app-sidebar:not(.dock-immediate) {
+    .dock-flyout, .dock-panel { transition: transform var(--dock-time) var(--dock-ease); }
+    .dock-window::after { transition: opacity var(--dock-time) var(--dock-ease); }
+    .dock-tab {
+      transition: opacity 75ms ease-out, background-color var(--duration-fast) var(--ease-out);
+    }
+    &.dock-open .dock-tab {
+      transition: opacity 120ms ease-out var(--appear-at, 0ms), background-color var(--duration-fast) var(--ease-out);
+    }
+  }
+  .dock-tab:nth-child(2) { --appear-at: 28ms; }
+  .dock-tab:nth-child(3) { --appear-at: 50ms; }
+  .dock-tab:nth-child(4) { --appear-at: 69ms; }
+  .dock-tab:nth-child(5) { --appear-at: 85ms; }
+  .dock-tab:nth-child(6) { --appear-at: 99ms; }
 }
-.start-game-btn .nav-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-card);
-  background: var(--accent-primary);
-  color: var(--accent-ink);
+@media (max-width: 1150px) {
+  .app-layout:has(.floating-pagination) .app-sidebar { --dock-step: var(--control-h-md); }
+  .app-layout:has(.floating-pagination) .dock-panel { gap: 2px; }
 }
-.start-game-btn:hover .nav-icon {
-  background: var(--accent-primary-hover);
+@media (max-width: 1023px) {
+  .app-layout:has(.floating-pagination) .app-sidebar {
+    bottom: calc(var(--floating-edge) + var(--dock-size) + var(--space-2));
+  }
 }
-.start-game-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+@media (max-width: 360px) {
+  .app-sidebar { --dock-step: var(--space-8); }
+  .dock-panel { gap: 0; }
 }
 </style>

@@ -8,7 +8,9 @@ import { prefsEditorEn } from '../prefsEditor'
 import { onlineEn } from '../online'
 import { depCompletionEn } from '../depCompletion'
 import { profilesEn } from '../profiles'
+import { obsidianEn } from '../obsidian'
 export default {
+  obsidian: obsidianEn,
   ingestionRepair: ingestionRepairEn,
   sceneLaunch: sceneLaunchEn,
   ui: uiEn,
@@ -705,6 +707,7 @@ export default {
     autoScanDesc: 'Look for new and changed resources when the app opens.',
     appearance: 'Appearance',
     theme: 'Theme',
+    themeDesc: 'Switch between the obsidian dark and porcelain light themes.',
     dark: 'Dark',
     light: 'Light',
     language: 'Language',
@@ -1033,5 +1036,32 @@ export default {
     copy: 'Copy',
     copySuccess: 'Copied to clipboard',
     refresh: 'Refresh',
+  },
+
+  // ── 空间悬浮导航与全局命令中心 ──────────────────────────────────
+  spatial: {
+    navigation: 'Main navigation',
+    domainLibrary: 'Local library',
+    domainOnline: 'Hub & downloads',
+    domainTools: 'Tools',
+    commandButton: 'Command menu',
+    commandPlaceholder: 'Jump to view, run action, switch folder or find package…',
+    commandEmpty: 'No matching commands or packages',
+    groupNavigate: 'Navigate',
+    groupActions: 'Quick actions',
+    groupInstances: 'Switch game folder',
+    groupPackages: 'Local packages',
+    actionToggleTheme: 'Toggle dark / light theme',
+    actionToggleBlur: 'Toggle preview blur',
+    switchInstance: 'Switch game folder',
+    toggleTheme: 'Toggle theme',
+    cockpitReady: 'Ready',
+    cockpitUnconfigured: 'No game folder',
+    settingsNavGeneral: 'General & folders',
+    settingsNavDownload: 'Mod & downloads',
+    settingsNavHub: 'VaM Hub sign-in',
+    settingsNavTrash: 'Recycle bin',
+    settingsNavDisplay: 'Appearance',
+    settingsNavData: 'Data & about',
   },
 }

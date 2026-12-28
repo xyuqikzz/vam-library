@@ -120,11 +120,10 @@ h6 {
   font-family: var(--font-mono);
 }
 
-/* ── Section Labels ──────────────────────────────────────────── */
+/* ── Section Labels（遵循 unslop：禁止大写宽字距，小字字距为 0）── */
 .section-label {
   font-size: var(--text-xs);
-  font-weight: var(--font-bold);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  font-weight: var(--font-medium);
+  letter-spacing: 0;
   color: var(--text-tertiary);
 }

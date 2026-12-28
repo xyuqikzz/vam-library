@@ -1,8 +1,30 @@
 <template>
   <div class="settings-view animate-fadeIn b2-page">
     <PageHeader :title="$t('sidebar.settings')"></PageHeader>
-    <div class="b2-page-body is-form">
-      <GlassPanel :title="$t('settings.general')">
+    <div ref="scrollBodyRef" class="b2-page-body is-form">
+      <div class="settings-layout">
+        <aside class="settings-nav-rail" :aria-label="$t('sidebar.settings')">
+          <nav class="settings-nav-card">
+            <button
+              v-for="item in settingsNavItems"
+              :key="item.id"
+              type="button"
+              :class="['settings-nav-item', { active: activeSection === item.id }]"
+              :aria-current="activeSection === item.id ? 'location' : undefined"
+              @click="scrollToSection(item.id)"
+            >
+              <span class="settings-nav-badge" :class="`tone-${item.tone}`" aria-hidden="true">
+                <Icon :name="item.icon" :size="14" />
+              </span>
+              <span class="truncate">{{ $t(item.labelKey) }}</span>
+            </button>
+          </nav>
+        </aside>
+
+        <!-- 右侧分组设置流 -->
+        <div class="settings-sections">
+          <section id="settings-general" v-scroll-reveal class="settings-section">
+            <GlassPanel :title="$t('settings.general')">
         <div class="setting-row">
           <div class="setting-info">
             <h4 class="setting-label">{{ $t('settings.vamDirectory') }}</h4>
@@ -96,7 +118,9 @@
           {{ $t('settings.duplicateInstancePath') }}
         </p>
       </GlassPanel>
+          </section>
 
+          <section id="settings-download" v-scroll-reveal="{ delay: 30 }" class="settings-section">
       <SceneBrowserModPanel />
 
       <GlassPanel :title="$t('settings.downloadSettings')">
@@ -109,14 +133,16 @@
             <div class="stepper-control">
               <UiButton
                 type="button"
+                class="stepper-btn"
                 :disabled="maxConcurrentDownloads <= 1"
                 @click="changeMaxConcurrentDownloads(-1)"
-                variant="secondary"
+                variant="ghost"
               >
                 -
               </UiButton>
               <UiInput
                 type="number"
+                size="md"
                 class="setting-input stepper-input"
                 v-model.number="maxConcurrentDownloads"
                 min="1"
@@ -126,9 +152,10 @@
               />
               <UiButton
                 type="button"
+                class="stepper-btn"
                 :disabled="maxConcurrentDownloads >= 5"
                 @click="changeMaxConcurrentDownloads(1)"
-                variant="secondary"
+                variant="ghost"
               >
                 +
               </UiButton>
@@ -146,6 +173,7 @@
           <div class="setting-control speed-limit-control">
             <UiInput
               type="number"
+              size="md"
               class="setting-input"
               v-model.number="speedLimitKb"
               min="0"
@@ -165,15 +193,17 @@
               <p class="setting-description">{{ $t('settings.downloadTargetPolicyDesc') }}</p>
             </div>
             <div class="setting-control">
-              <select
+              <UiSelect
                 v-model="downloadTargetPolicy"
                 class="setting-select"
+                :aria-label="$t('settings.downloadTargetPolicy')"
+                :options="[
+                  { value: 'auto', label: $t('settings.policyAuto') },
+                  { value: 'real_addon', label: $t('settings.policyRealAddon') },
+                  { value: 'managed_library', label: $t('settings.policyManagedLibrary') },
+                ]"
                 @change="saveDownloadSettings"
-              >
-                <option value="auto">{{ $t('settings.policyAuto') }}</option>
-                <option value="real_addon">{{ $t('settings.policyRealAddon') }}</option>
-                <option value="managed_library">{{ $t('settings.policyManagedLibrary') }}</option>
-              </select>
+              />
             </div>
           </div>
 
@@ -185,15 +215,17 @@
               <p class="setting-description">{{ $t('settings.downloadAfterActionDesc') }}</p>
             </div>
             <div class="setting-control">
-              <select
+              <UiSelect
                 v-model="downloadAfterAction"
                 class="setting-select"
+                :aria-label="$t('settings.downloadAfterAction')"
+                :options="[
+                  { value: 'library_only', label: $t('settings.afterLibraryOnly') },
+                  { value: 'add_to_active_plan', label: $t('settings.afterAddToActivePlan') },
+                  { value: 'add_and_apply', label: $t('settings.afterAddAndApply') },
+                ]"
                 @change="saveDownloadSettings"
-              >
-                <option value="library_only">{{ $t('settings.afterLibraryOnly') }}</option>
-                <option value="add_to_active_plan">{{ $t('settings.afterAddToActivePlan') }}</option>
-                <option value="add_and_apply">{{ $t('settings.afterAddAndApply') }}</option>
-              </select>
+              />
             </div>
           </div>
         </template>
@@ -209,7 +241,9 @@
           </div>
         </div>
       </GlassPanel>
+          </section>
 
+          <section id="settings-hub" v-scroll-reveal="{ delay: 60 }" class="settings-section">
       <GlassPanel :title="$t('settings.hubLogin')">
         <div class="setting-row">
           <div class="setting-info">
@@ -243,7 +277,9 @@
           </UiButton>
         </div>
       </GlassPanel>
+          </section>
 
+          <section id="settings-trash" v-scroll-reveal="{ delay: 80 }" class="settings-section">
       <GlassPanel :title="$t('settings.trashSection')">
         <div class="setting-row">
           <div class="setting-info">
@@ -336,7 +372,9 @@
           </div>
         </div>
       </GlassPanel>
+          </section>
 
+          <section id="settings-display" v-scroll-reveal="{ delay: 100 }" class="settings-section">
       <GlassPanel :title="$t('settings.display')">
         <div class="setting-row">
           <div class="setting-info">
@@ -366,6 +404,47 @@
 
         <div class="setting-row">
           <div class="setting-info">
+            <h4 class="setting-label">{{ $t('settings.theme') }}</h4>
+            <p class="setting-description">{{ $t('settings.themeDesc') }}</p>
+          </div>
+          <div class="setting-control">
+            <UiSegmented
+              :model-value="appStore.theme"
+              :label="$t('settings.theme')"
+              :options="[
+                { value: 'dark', label: $t('settings.dark') },
+                { value: 'light', label: $t('settings.light') },
+                { value: 'system', label: $t('obsidian.system') },
+              ]"
+              @update:model-value="changeTheme"
+            />
+          </div>
+        </div>
+
+        <template v-for="pref in ['material', 'motion'] as const" :key="pref">
+          <div class="setting-divider" />
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <h4 class="setting-label">{{ $t('obsidian.' + pref) }}</h4>
+              <p class="setting-description">{{ $t('obsidian.' + pref + 'Desc') }}</p>
+            </div>
+            <div class="setting-control">
+              <UiSelect
+                class="setting-select"
+                :aria-label="$t('obsidian.' + pref)"
+                :model-value="pref === 'material' ? materialLevel : motionLevel"
+                :options="qualityLevels.map((level) => ({ value: level, label: $t('obsidian.' + level) }))"
+                @update:model-value="updateQuality(pref, $event)"
+              />
+            </div>
+          </div>
+        </template>
+
+        <div class="setting-divider" />
+
+        <div class="setting-row">
+          <div class="setting-info">
             <h4 class="setting-label">{{ $t('settings.language') }}</h4>
             <p class="setting-description">{{ $t('settings.languageDesc') }}</p>
           </div>
@@ -382,7 +461,9 @@
           </div>
         </div>
       </GlassPanel>
+          </section>
 
+          <section id="settings-data" v-scroll-reveal="{ delay: 120 }" class="settings-section">
       <GlassPanel :title="$t('settings.dataAndCache')">
         <div class="setting-row">
           <div class="setting-info">
@@ -505,6 +586,9 @@
           </div>
         </div>
       </GlassPanel>
+          </section>
+        </div>
+      </div>
 
       <UiModal
         v-if="confirmClearLocalData"
@@ -532,7 +616,9 @@
 </template>
 
 <script setup lang="ts">
+import { materialLevel, motionLevel, qualityLevels } from '@/composables/useDisplayPreferences'
 import UiSegmented from '@/components/ui/UiSegmented.vue'
+import UiSelect from '@/components/ui/UiSelect.vue'
 import UiModal from '@/components/ui/UiModal.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import UiInput from '@/components/ui/UiInput.vue'
@@ -541,7 +627,7 @@ import UiButton from '@/components/ui/UiButton.vue'
 import Icon from '@/components/ui/Icon.vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useAppStore } from '@/stores/app'
 import { useLocalLibraryStore } from '@/stores/localLibrary'
@@ -549,8 +635,60 @@ import { useNotification } from '@/composables/useNotification'
 import { invoke } from '@tauri-apps/api/core'
 import GlassPanel from '@/components/common/GlassPanel.vue'
 import SceneBrowserModPanel from '@/components/SceneBrowserModPanel.vue'
+import { vScrollReveal } from '@/composables/useMotion'
+import type { IconName } from '@/components/ui/icons'
 import type { CleanupPolicy } from '@/types/cleanup'
 import packageInfo from '../../package.json'
+
+interface SettingsNavItem {
+  id: string
+  labelKey: string
+  icon: IconName
+  tone: 'blue' | 'cyan' | 'purple' | 'orange' | 'green' | 'neutral'
+}
+
+const settingsNavItems: SettingsNavItem[] = [
+  { id: 'settings-general', labelKey: 'spatial.settingsNavGeneral', icon: 'folder', tone: 'blue' },
+  { id: 'settings-download', labelKey: 'spatial.settingsNavDownload', icon: 'download', tone: 'green' },
+  { id: 'settings-hub', labelKey: 'spatial.settingsNavHub', icon: 'globe', tone: 'cyan' },
+  { id: 'settings-trash', labelKey: 'spatial.settingsNavTrash', icon: 'trash', tone: 'orange' },
+  { id: 'settings-display', labelKey: 'spatial.settingsNavDisplay', icon: 'image', tone: 'purple' },
+  { id: 'settings-data', labelKey: 'spatial.settingsNavData', icon: 'info', tone: 'neutral' },
+]
+
+const activeSection = ref('settings-general')
+const scrollBodyRef = ref<HTMLElement | null>(null)
+let sectionObserver: IntersectionObserver | null = null
+
+function scrollToSection(sectionId: string) {
+  activeSection.value = sectionId
+  const el = document.getElementById(sectionId)
+  el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+}
+
+onMounted(() => {
+  if (typeof IntersectionObserver === 'undefined' || !scrollBodyRef.value) return
+  sectionObserver = new IntersectionObserver(
+    (entries) => {
+      const visible = entries
+        .filter((entry) => entry.isIntersecting)
+        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
+      if (visible[0]?.target.id) {
+        activeSection.value = visible[0].target.id
+      }
+    },
+    { root: scrollBodyRef.value, rootMargin: '-12% 0px -65% 0px', threshold: 0.01 },
+  )
+  for (const item of settingsNavItems) {
+    const el = document.getElementById(item.id)
+    if (el) sectionObserver.observe(el)
+  }
+})
+
+onBeforeUnmount(() => {
+  sectionObserver?.disconnect()
+  sectionObserver = null
+})
 
 const { t } = useI18n()
 const router = useRouter()
@@ -821,6 +959,15 @@ function setLocale(localeKey: string) {
   appStore.setLocale(localeKey)
 }
 
+function updateQuality(pref: 'material' | 'motion', value: string) {
+  const level = qualityLevels.find((item) => item === value)
+  if (level) (pref === 'material' ? materialLevel : motionLevel).value = level
+}
+
+function changeTheme(themeValue: string) {
+  void saveWithFeedback(() => appStore.setTheme(themeValue))
+}
+
 async function browseDirectory() {
   try {
     const { open } = await import('@tauri-apps/plugin-dialog')
@@ -900,6 +1047,128 @@ async function openUpdateRelease(url: string) {
 </script>
 
 <style scoped>
+.settings-layout {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+.settings-nav-rail {
+  position: sticky;
+  top: 0;
+}
+
+.settings-nav-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-radius: var(--radius-panel);
+  background: var(--bg-elevated);
+  box-shadow: var(--hairline-panel);
+}
+
+.settings-nav-item {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  height: 40px;
+  padding: 0 var(--space-3);
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-medium);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out),
+    transform var(--duration-instant) var(--ease-spring-snappy);
+}
+
+.settings-nav-item:hover {
+  background: var(--bg-ghost-hover);
+  color: var(--text-primary);
+}
+
+.settings-nav-item:active {
+  transform: scale(0.98);
+}
+
+.settings-nav-item.active {
+  background: var(--obsidian-selected);
+  color: var(--text-primary);
+  font-weight: var(--font-semibold);
+  box-shadow: var(--surface-outline);
+}
+
+.settings-nav-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-xs);
+  flex-shrink: 0;
+  background: var(--bg-control);
+  color: var(--text-secondary);
+}
+
+.settings-nav-badge.tone-blue {
+  background: var(--accent-muted);
+  color: var(--accent-primary);
+}
+
+.settings-nav-badge.tone-green {
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+
+.settings-nav-badge.tone-cyan {
+  background: var(--color-info-bg);
+  color: var(--color-info);
+}
+
+.settings-nav-badge.tone-orange {
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+}
+
+.settings-nav-badge.tone-purple {
+  background: var(--color-morph-bg);
+  color: var(--color-morph);
+}
+
+.settings-nav-badge.tone-neutral {
+  background: var(--bg-control);
+  color: var(--text-secondary);
+}
+
+.settings-nav-item:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.settings-sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-section);
+  min-width: 0;
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-section);
+  scroll-margin-top: var(--space-page-y);
+}
+
 .setting-row {
   display: flex;
   align-items: center;
@@ -928,7 +1197,14 @@ async function openUpdateRelease(url: string) {
 }
 
 .setting-control {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
   flex-shrink: 0;
+}
+
+.setting-select {
+  min-width: 148px;
 }
 
 .setting-divider {
@@ -955,11 +1231,12 @@ async function openUpdateRelease(url: string) {
   border-radius: var(--radius-control);
   color: var(--text-secondary);
   font-size: var(--text-sm);
-  max-width: 280px;
+  max-width: min(440px, 42vw);
 }
 
 .path-text {
-  max-width: 220px;
+  min-width: 0;
+  flex: 1;
 }
 
 .about-content {
@@ -971,7 +1248,17 @@ async function openUpdateRelease(url: string) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--space-6);
   min-height: var(--control-h-md);
+  padding: var(--space-3) 0;
+}
+
+.about-row:first-child {
+  padding-top: 0;
+}
+
+.about-row:last-child {
+  padding-bottom: 0;
 }
 
 .about-row + .about-row {
@@ -1084,32 +1371,67 @@ async function openUpdateRelease(url: string) {
 
 .stepper-control {
   display: grid;
-  grid-template-columns: var(--control-h-md) 56px var(--control-h-md);
+  grid-template-columns: var(--control-h-md) 52px var(--control-h-md);
   align-items: center;
   overflow: hidden;
   height: var(--control-h-md);
   background: var(--bg-input);
   border: none;
   border-radius: var(--radius-control);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  transition: box-shadow var(--duration-fast) var(--ease);
 }
 
-.stepper-control :deep(.ui-button) {
+/* 整个步进器共用单一外框与聚焦环，内部按钮与输入框取消嵌套描边和圆角 */
+.stepper-control:focus-within {
+  box-shadow: inset 0 0 0 2px var(--accent-primary);
+}
+
+.stepper-control :deep(.stepper-btn) {
   width: var(--control-h-md);
+  height: var(--control-h-md);
   padding: 0;
+  border-radius: 0;
+  box-shadow: none;
   background: transparent;
+  color: var(--text-primary);
 }
 
-.stepper-control :deep(.ui-button:hover:not(:disabled)) {
-  background: var(--bg-control);
+.stepper-control :deep(.stepper-btn:hover:not(:disabled)) {
+  background: var(--bg-control-hover);
 }
 
-.stepper-control :deep(.ui-input-shell) {
+.stepper-control :deep(.stepper-btn:active:not(:disabled)) {
+  background: var(--bg-active);
+  transform: none;
+}
+
+.stepper-control :deep(.stepper-btn:focus-visible) {
+  box-shadow: inset 0 0 0 2px var(--accent-primary);
+}
+
+.stepper-control :deep(.stepper-btn:disabled) {
   background: transparent;
+  box-shadow: none;
+  color: var(--text-disabled);
 }
 
 .stepper-input {
-  width: 56px;
+  width: 52px;
+}
+
+.stepper-control :deep(.ui-input-shell),
+.stepper-control :deep(.ui-input-shell:focus-within) {
+  height: var(--control-h-md);
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.stepper-input :deep(input) {
   text-align: center;
+  font-variant-numeric: tabular-nums;
   appearance: textfield;
   -moz-appearance: textfield;
 }
@@ -1137,7 +1459,8 @@ async function openUpdateRelease(url: string) {
 }
 
 .instance-row.active {
-  box-shadow: inset 0 0 0 2px var(--accent-primary);
+  background: var(--accent-subtle);
+  box-shadow: inset 0 0 0 1px var(--border-accent);
 }
 
 .instance-main {
@@ -1146,8 +1469,8 @@ async function openUpdateRelease(url: string) {
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
-  min-height: 56px;
-  padding: var(--space-2) var(--space-4);
+  min-height: 46px;
+  padding: var(--space-2) var(--space-3);
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
@@ -1281,6 +1604,25 @@ async function openUpdateRelease(url: string) {
   margin: var(--space-2) 0 0;
   font-size: var(--text-xs);
   color: var(--text-tertiary);
+}
+
+@media (max-width: 900px) {
+  .settings-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .settings-nav-rail {
+    position: static;
+  }
+
+  .settings-nav-card {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .settings-nav-item {
+    width: auto;
+  }
 }
 
 </style>

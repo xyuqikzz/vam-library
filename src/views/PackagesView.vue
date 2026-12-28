@@ -3,6 +3,7 @@ import PageHeader from '@/components/layout/PageHeader.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiChip from '@/components/ui/UiChip.vue'
 import UiSegmented from '@/components/ui/UiSegmented.vue'
+import UiSelect from '@/components/ui/UiSelect.vue'
 import UiMenu, { type MenuItem } from '@/components/ui/UiMenu.vue'
 import Icon from '@/components/ui/Icon.vue'
 import { formatSize } from '@/utils/bytes'
@@ -20,6 +21,7 @@ import SearchInput from '@/components/common/SearchInput.vue'
 import ResourceDisplay from '@/components/ResourceDisplay.vue'
 import ShareModal from '@/components/ShareModal.vue'
 import type { PackageDisplayItem } from '@/types/package'
+import { vMagnetic } from '@/composables/useMotion'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -527,6 +529,7 @@ onUnmounted(() => {
           @update:model-value="setView"
         />
         <UiButton
+          v-magnetic="{ strength: 3 }"
           variant="primary"
           icon="refresh"
           :disabled="isScanning || !vamRootPath"
@@ -597,22 +600,24 @@ onUnmounted(() => {
           <UiChip :selected="disabledOnly" :count="disabledPackageCount" class="disabled-filter-chip" @click="disabledOnly = !disabledOnly">
             {{ t('profiles.filterDisabled') }}
           </UiChip>
-          <select
+          <UiSelect
             v-model="sizeRange"
+            size="sm"
             class="size-range-select"
             :aria-label="t('packages.sizeFilterLabel')"
-          >
-            <option value="all">{{ t('packages.sizeFilterAll') }}</option>
-            <option value="under10">{{ t('packages.sizeFilterUnder10') }}</option>
-            <option value="10to100">{{ t('packages.sizeFilter10To100') }}</option>
-            <option value="100to500">{{ t('packages.sizeFilter100To500') }}</option>
-            <option value="over500">{{ t('packages.sizeFilterOver500') }}</option>
-          </select>
+            :options="[
+              { value: 'all', label: t('packages.sizeFilterAll') },
+              { value: 'under10', label: t('packages.sizeFilterUnder10') },
+              { value: '10to100', label: t('packages.sizeFilter10To100') },
+              { value: '100to500', label: t('packages.sizeFilter100To500') },
+              { value: 'over500', label: t('packages.sizeFilterOver500') },
+            ]"
+          />
         </div>
       </template>
     </PageHeader>
     <div class="packages-content">
-      <ResourceDisplay
+      <ResourceDisplay preview-list
         :packages="displayPackages"
         :view-mode="viewMode"
         :missing-counts="missingCounts"
@@ -701,22 +706,36 @@ onUnmounted(() => {
 </template>
 <style scoped>
 .packages-view {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
   overflow: hidden;
+  --resource-scroll-top: var(--space-page-y);
 }
 .packages-content {
   flex: 1;
   min-height: 0;
-  padding: var(--space-4) var(--space-5);
+  padding: 0 var(--space-page-x);
 }
 .package-name-search {
   width: 280px;
   max-width: 100%;
 }
-.type-filters,
+.type-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: var(--space-2);
+  max-width: 100%;
+  padding: 2px 0;
+}
+.type-filters::-webkit-scrollbar {
+  display: none;
+}
 .extra-filters {
   display: flex;
   align-items: center;
@@ -724,10 +743,10 @@ onUnmounted(() => {
   gap: var(--space-2);
 }
 .size-range-select {
-  height: var(--control-h-sm);
   min-width: 128px;
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-control-sm);
+}
+.size-range-select :deep(.ui-select-trigger) {
+  border-radius: var(--radius-full);
   font-size: var(--text-sm);
 }
 .folder-tree {
@@ -738,10 +757,10 @@ onUnmounted(() => {
 .folder-tree-row {
   display: flex;
   align-items: center;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
 }
 .folder-tree-row.active {
-  background: var(--bg-active);
+  background: var(--obsidian-selected);
 }
 .folder-tree-item {
   display: flex;
@@ -767,7 +786,7 @@ onUnmounted(() => {
 }
 @media (max-width: 800px) {
   .packages-content {
-    padding: var(--space-3);
+    padding: 0 var(--space-4);
   }
 }
 </style>

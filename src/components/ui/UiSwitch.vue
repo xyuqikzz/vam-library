@@ -29,31 +29,34 @@ defineEmits<{ 'update:modelValue': [value: boolean] }>()
   cursor: pointer;
 }
 .ui-switch input {
-  width: 40px;
-  height: 24px;
+  width: 44px;
+  height: 26px;
   border: none;
   border-radius: var(--radius-full);
-  background: var(--bg-active);
+  background: var(--bg-control-hover);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
   animation: none;
+  transition: background-color var(--duration-fast) var(--ease-out);
 }
 .ui-switch input::after {
   position: absolute;
-  top: 4px;
-  left: 4px;
-  width: 16px;
-  height: 16px;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
   border: none;
   border-radius: var(--radius-full);
-  background: var(--text-tertiary);
+  background: var(--accent-ink);
+  box-shadow: var(--surface-outline);
   opacity: 1;
   transform: none;
-  transition: transform var(--duration-fast);
+  transition: transform var(--duration-base) var(--ease-spring-snappy);
 }
 .ui-switch input:checked {
-  background: var(--accent-primary);
+  background: var(--color-success);
 }
 .ui-switch input:checked::after {
-  transform: translateX(16px);
+  transform: translateX(18px);
   background: var(--accent-ink);
 }
 .ui-switch:has(input:disabled) {

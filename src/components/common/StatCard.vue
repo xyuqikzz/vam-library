@@ -2,22 +2,25 @@
   <div class="stat-card glass-card-component" :style="{ '--stat-color': color }">
     <div class="stat-header">
       <div class="stat-icon-wrapper">
-        <Icon :size="20" :path="icon" />
+        <Icon :size="18" :path="icon" />
       </div>
+      <div class="stat-title">{{ title }}</div>
       <div v-if="trend && trend !== 'neutral'" :class="['stat-trend', `trend-${trend}`]">
         <Icon v-if="trend === 'up'" :size="12" name="outline-4" />
         <Icon v-else-if="trend === 'down'" :size="12" name="outline-5" />
         <Icon v-else :size="12" name="outline-6" />
       </div>
     </div>
-    <div class="stat-value">{{ value }}</div>
-    <div class="stat-title">{{ title }}</div>
+    <div class="stat-value">{{ displayValue }}</div>
     <div v-if="subtitle" class="stat-subtitle">{{ subtitle }}</div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import Icon from '@/components/ui/Icon.vue'
+import { useCountUp } from '@/composables/useMotion'
+
 interface Props {
   title: string
   value: string | number
@@ -27,40 +30,45 @@ interface Props {
   color: string
 }
 
-withDefaults(defineProps<Props>(), {
+const props = withDefaults(defineProps<Props>(), {
   subtitle: undefined,
   trend: undefined,
 })
+
+const animatedNumber = useCountUp(
+  () => (typeof props.value === 'number' ? props.value : 0),
+  (val) => String(Math.round(val)),
+)
+
+const displayValue = computed(() => (
+  typeof props.value === 'number' ? animatedNumber.value : props.value
+))
 </script>
 
 <style scoped>
 .stat-card {
   background: var(--bg-elevated);
   border: none;
-  border-radius: var(--radius-lg);
-  box-shadow: none;
+  border-radius: var(--radius-panel);
+  box-shadow: var(--hairline-panel);
   padding: var(--space-4) var(--space-panel);
 }
 
 .stat-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--space-3);
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
 }
 
 .stat-icon-wrapper {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--stat-color) 12%, transparent);
-  color: var(--stat-color);
+  display: grid;
+  place-items: center;
+  color: var(--text-tertiary);
 }
 
 .stat-trend {
+  margin-left: auto;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -86,9 +94,9 @@ withDefaults(defineProps<Props>(), {
 
 .stat-value {
   font-size: var(--text-2xl);
-  font-weight: var(--font-bold);
+  font-weight: var(--font-semibold);
   color: var(--text-primary);
-  line-height: 1;
+  line-height: 1.1;
   margin-bottom: var(--space-1);
   font-variant-numeric: tabular-nums;
 }

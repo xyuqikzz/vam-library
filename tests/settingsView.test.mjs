@@ -42,7 +42,7 @@ const loadComponent = componentLoader({
 })
 const { default: SettingsView } = await import(loadComponent('src/views/SettingsView.vue'))
 
-function mountSettings(t, setupStore, ipcHandler) {
+function mountSettings(t, setupStore, ipcHandler, View = SettingsView) {
   pushedRoutes.length = 0
   globalThis.__settingsPushedRoutes = pushedRoutes
   const pinia = createPinia()
@@ -52,7 +52,7 @@ function mountSettings(t, setupStore, ipcHandler) {
     if (command === 'get_cleanup_policy') return { retention_days: 30, auto_purge: false, background_index: true }
     return ipcHandler(command, args)
   })
-  const app = createApp({ render: () => h(SettingsView) })
+  const app = createApp({ render: () => h(View) })
   app.use(pinia)
   app.config.globalProperties.$t = (key, params) => (params ? `${key}:${JSON.stringify(params)}` : key)
   app.mount('#app')
@@ -66,6 +66,30 @@ function mountSettings(t, setupStore, ipcHandler) {
 }
 
 const settle = async () => { await nextTick(); await setImmediate(); await nextTick() }
+
+test('game preferences validate the current keystroke and save the last valid edit', async t => {
+  const { default: View } = await import(loadComponent('src/views/VamPrefsView.vue'))
+  let saved
+  mountSettings(t, store => { store.vamRootPath = 'C:/VaM' }, (command, args) => {
+    if (command === 'read_vam_prefs') return { content: '{}', path: 'C:/VaM/prefs.json', exists: true }
+    if (command === 'save_vam_prefs') { saved = JSON.parse(args.content); return { path: 'C:/VaM/prefs.json', backupPath: null } }
+    throw new Error('Unexpected preference command ' + command)
+  }, View)
+  await settle()
+  document.querySelector('.mode-selector [role="radio"]:last-child').click()
+  await nextTick()
+  const input = document.querySelector('.prefs-editor textarea')
+  const save = document.querySelector('.page-actions .primary')
+  for (const [value, disabled] of [['{', true], ['{"sound":1}', false]]) {
+    input.value = value
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    await nextTick()
+    assert.equal(save.disabled, disabled)
+  }
+  save.click()
+  await settle()
+  assert.deepEqual(saved, { sound: 1 })
+})
 
 test('SettingsView hides deprecated managed-mode controls when standard AddonPackages mode is active', async t => {
   mountSettings(t, store => {

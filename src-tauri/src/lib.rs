@@ -3,6 +3,8 @@ pub mod db;
 pub mod errors;
 pub mod models;
 pub mod services;
+#[cfg(target_os = "windows")]
+mod window_state;
 
 use tauri::Manager;
 
@@ -33,9 +35,14 @@ pub fn run() {
         .setup(|app| {
             // Initialize database scoped to the active VAM instance
             let app_data_dir = app.path().app_data_dir()?;
-            let active_root = commands::settings::read_settings_file(&app_data_dir.join("settings.json"))
-                .ok()
-                .and_then(|settings| settings.vam_root_path);
+            let settings = commands::settings::read_settings_file(&app_data_dir.join("settings.json")).unwrap_or_default();
+            #[cfg(target_os = "windows")]
+            if let Some(window) = app.get_webview_window("main") {
+                window_state::apply_native_frame(&window);
+                window_state::theme(app.handle(), &settings.theme);
+                window_state::install(window, app_data_dir.join("window-state.json"));
+            }
+            let active_root = settings.vam_root_path;
             let database = db::init_db_for_instance(&app_data_dir, active_root.as_deref())
                 .expect("Failed to initialize database");
 

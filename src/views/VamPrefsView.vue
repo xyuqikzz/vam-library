@@ -87,11 +87,11 @@
 
         <UiInput
           v-else
-          v-model="prefsContent"
+          :model-value="prefsContent"
           class="prefs-editor"
           spellcheck="false"
           :placeholder="$t('vamPrefs.editorPlaceholder')"
-          @input="syncJsonContent"
+          @update:model-value="syncJsonContent"
           multiline
         />
 
@@ -262,7 +262,8 @@ function validateContent() {
   }
 }
 
-function syncJsonContent() {
+function syncJsonContent(value: string | number) {
+  prefsContent.value = String(value)
   validateContent()
 }
 

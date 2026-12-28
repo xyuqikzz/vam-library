@@ -56,13 +56,13 @@ onBeforeUnmount(() => clearTimeout(timer))
   min-height: 30px;
   display: flex;
   align-items: center;
-  padding: 6px 12px;
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-sm);
-  background: var(--text-primary);
-  color: var(--text-inverse);
+  background: var(--material-chip);
+  color: var(--text-primary);
   font-size: var(--text-tooltip);
-  font-weight: var(--font-bold);
+  font-weight: var(--font-medium);
   pointer-events: none;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--surface-outline);
 }
 </style>

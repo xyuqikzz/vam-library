@@ -8,7 +8,9 @@ import { prefsEditorZh } from '../prefsEditor'
 import { onlineZh } from '../online'
 import { depCompletionZh } from '../depCompletion'
 import { profilesZh } from '../profiles'
+import { obsidianZh } from '../obsidian'
 export default {
+  obsidian: obsidianZh,
   ingestionRepair: ingestionRepairZh,
   sceneLaunch: sceneLaunchZh,
   ui: uiZh,
@@ -705,6 +707,7 @@ export default {
     autoScanDesc: '打开软件时自动查找新增和变化的资源。',
     appearance: '外观',
     theme: '主题',
+    themeDesc: '在深色黑曜与浅色冰瓷界面之间切换。',
     dark: '深色',
     light: '浅色',
     language: '语言',
@@ -1033,5 +1036,32 @@ export default {
     copy: '复制',
     copySuccess: '已复制到剪贴板',
     refresh: '刷新',
+  },
+
+  // ── 空间悬浮导航与全局命令中心 ──────────────────────────────────
+  spatial: {
+    navigation: '主导航',
+    domainLibrary: '本地资源库',
+    domainOnline: '在线与传输',
+    domainTools: '整理工具箱',
+    commandButton: '命令中心',
+    commandPlaceholder: '搜索页面、快捷指令、游戏目录或本地资源包…',
+    commandEmpty: '没有找到匹配的指令或资源',
+    groupNavigate: '前往页面',
+    groupActions: '快捷指令',
+    groupInstances: '切换游戏目录',
+    groupPackages: '本地资源包',
+    actionToggleTheme: '切换深色 / 浅色主题',
+    actionToggleBlur: '开启 / 关闭预览图模糊',
+    switchInstance: '切换游戏目录',
+    toggleTheme: '切换主题',
+    cockpitReady: '就绪',
+    cockpitUnconfigured: '未配置游戏目录',
+    settingsNavGeneral: '常规与目录',
+    settingsNavDownload: '插件与下载',
+    settingsNavHub: 'VaM Hub 账号',
+    settingsNavTrash: '回收站策略',
+    settingsNavDisplay: '外观',
+    settingsNavData: '数据与关于',
   },
 }

@@ -53,7 +53,7 @@ defineExpose({ focus: () => element.value?.focus(), element })
     @blur="focused = false"
   >
     <span v-if="loading" class="ui-spinner" aria-hidden="true" />
-    <Icon v-else-if="icon" :name="icon" />
+    <Icon v-else-if="icon" :name="icon" :size="{ sm: 16, md: 17, lg: 20 }[size]" />
     <span v-if="loading && !iconOnly">{{ loadingText || t('common.processing') }}</span>
     <slot v-else />
     <UiTooltip
@@ -77,19 +77,24 @@ defineExpose({ focus: () => element.value?.focus(), element })
   border: none;
   border-radius: var(--radius-control);
   background: var(--bg-control);
+  box-shadow: var(--hairline-control);
   color: var(--text-primary);
   font-size: var(--text-base);
-  font-weight: var(--font-bold);
+  font-weight: var(--font-medium);
   line-height: 1.2;
   white-space: nowrap;
   transition:
-    background var(--duration-fast),
-    transform var(--duration-fast);
+    background-color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    transform var(--duration-instant) var(--ease-spring-snappy);
 }
 .ui-button.sm {
   height: var(--control-h-sm);
-  border-radius: var(--radius-control-sm);
+  border-radius: var(--radius-control);
   padding: 0 var(--space-3);
+  gap: 6px;
+  font-size: var(--text-sm);
 }
 .ui-button.lg {
   height: var(--control-h-lg);
@@ -100,31 +105,35 @@ defineExpose({ focus: () => element.value?.focus(), element })
 }
 .ui-button:active:not(:disabled) {
   background: var(--bg-active);
-  transform: scale(0.98);
+  transform: scale(0.96);
 }
 .ui-button.primary {
-  background: var(--accent-primary);
+  background: var(--accent-gradient);
   color: var(--accent-ink);
-  font-weight: var(--font-heavy);
+  font-weight: var(--font-semibold);
+  box-shadow: var(--button-primary-shadow);
 }
-.ui-button.primary:hover {
-  background: var(--accent-primary-hover);
+.ui-button.primary:hover:not(:disabled) {
+  background: var(--accent-gradient-hover);
 }
 .ui-button.primary:active:not(:disabled) {
-  background: var(--accent-primary-active);
+  background: var(--accent-gradient-active);
 }
 .ui-button.ghost {
   background: transparent;
-  color: var(--text-muted-strong);
+  box-shadow: none;
+  color: var(--text-secondary);
 }
 .ui-button.ghost:hover {
   background: var(--bg-ghost-hover);
+  color: var(--text-primary);
 }
 .ui-button.ghost:active:not(:disabled) {
   background: var(--bg-ghost-active);
 }
 .ui-button.danger {
   background: var(--color-error-surface);
+  box-shadow: inset 0 0 0 1px var(--color-error-border);
   color: var(--color-error);
 }
 .ui-button.danger:hover {
@@ -135,11 +144,13 @@ defineExpose({ focus: () => element.value?.focus(), element })
 }
 .ui-button:disabled {
   background: var(--bg-input);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
   color: var(--text-disabled);
   cursor: not-allowed;
 }
 .ui-button.ghost:disabled {
   background: transparent;
+  box-shadow: none;
 }
 .ui-button.loading {
   opacity: 0.8;

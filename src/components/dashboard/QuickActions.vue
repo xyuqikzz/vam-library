@@ -1,7 +1,9 @@
 <script setup lang="ts">
+/**
+ * 指挥舱紧凑快捷传送胶囊组
+ */
 import UiButton from '@/components/ui/UiButton.vue'
 import Icon from '@/components/ui/Icon.vue'
-
 import { useI18n } from 'vue-i18n'
 
 defineProps<{
@@ -17,59 +19,49 @@ defineEmits<{
 }>()
 
 useI18n()
-</script><template>
+</script>
+
+<template>
   <div class="quick-actions">
-    <UiButton size="lg" :disabled="!vamRoot" @click="vamRoot && $emit('open', vamRoot)">
-      <span class="quick-icon"><Icon name="folder" :size="16" /></span>
+    <UiButton size="sm" :disabled="!vamRoot" @click="vamRoot && $emit('open', vamRoot)">
+      <Icon name="folder" :size="14" />
       {{ $t('dashboard.gameRoot') }}
     </UiButton>
     <UiButton
-      size="lg"
+      size="sm"
       :disabled="!screenshotPath"
       @click="screenshotPath && $emit('open', screenshotPath)"
     >
-      <span class="quick-icon"><Icon name="image" :size="16" /></span>
+      <Icon name="image" :size="14" />
       {{ $t('dashboard.screenshotDirectory') }}
     </UiButton>
     <UiButton
-      size="lg"
+      size="sm"
       :disabled="!appearancePresetPath"
       @click="appearancePresetPath && $emit('open', appearancePresetPath)"
     >
-      <span class="quick-icon"><Icon name="user" :size="16" /></span>
+      <Icon name="user" :size="14" />
       {{ $t('dashboard.appearancePresetDirectory') }}
     </UiButton>
     <UiButton
-      size="lg"
+      size="sm"
       :disabled="!clothingPresetPath"
       @click="clothingPresetPath && $emit('open', clothingPresetPath)"
     >
-      <span class="quick-icon"><Icon name="package" :size="16" /></span>
+      <Icon name="package" :size="14" />
       {{ $t('dashboard.clothingPresetDirectory') }}
     </UiButton>
-    <UiButton v-if="vamRoot" size="lg" @click="$emit('gameConfig')">
-      <span class="quick-icon"><Icon name="settings" :size="16" /></span>
+    <UiButton v-if="vamRoot" size="sm" @click="$emit('gameConfig')">
+      <Icon name="settings" :size="14" />
       {{ $t('dashboard.gameConfig') }}
     </UiButton>
   </div>
-</template><style scoped>
+</template>
+
+<style scoped>
 .quick-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-}
-.quick-actions :deep(button) {
-  justify-content: flex-start;
-  /* 图标块上下各留 6px，左侧同样留 6px，四周等距 */
-  padding: 0 var(--space-4) 0 6px;
-}
-.quick-icon {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-xs); /* 外 10 - 内距 6 ≈ 4~6，保持同心 */
-  background: var(--bg-active);
-  color: var(--text-secondary);
 }
 </style>

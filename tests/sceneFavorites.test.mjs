@@ -74,11 +74,26 @@ async function mount(t, catalog = [scene('Favorite', true), scene('Other', false
 const target = name => [...document.querySelectorAll('.card-hit-target')].find(el => el.getAttribute('aria-label') === name)
 const favoriteWrites = requests => requests.filter(request => request.command === 'set_game_scene_favorite')
 
-test('scene card click and more share one preview, with favorite changes only inside it', async t => {
+test('a catalog read error replaces the empty state and a successful retry restores it', async t => {
+  await mount(t, [])
+  const refresh = [...document.querySelectorAll('.content-toolbar button')].find(button => button.textContent.trim() === 'gameContent.refresh')
+  assert.ok(document.querySelector('.empty'))
+  mockIPC(() => { throw new Error('Catalog unavailable') })
+  refresh.click(); await settle()
+  assert.match(document.querySelector('[role="alert"]').textContent, /Catalog unavailable/)
+  assert.equal(document.querySelector('.empty, .count'), null)
+  mockIPC(() => ({ directory: '/fixture/Saves/scene', warnings: [], items: [] }))
+  refresh.click(); await settle()
+  assert.equal(document.querySelector('[role="alert"]'), null)
+  assert.ok(document.querySelector('.empty') && document.querySelector('.count'))
+})
+
+test('scene card click and context menu share one preview, with favorite changes only inside it', async t => {
   const { requests } = await mount(t)
   const card = target('Favorite')
   card.click(); await settle()
-  card.closest('.package-card').querySelector('.image-action').click(); await settle()
+  assert.equal(card.closest('.package-card').querySelector('.package-hover [aria-label="ui.more"]'), null)
+  card.closest('.package-card').dispatchEvent(new dom.window.MouseEvent('contextmenu', { bubbles: true })); await settle()
   assert.equal(requests.filter(request => request.command === 'get_game_content_detail').length, 0, 'scene details must not load or expose raw JSON')
   assert.equal(document.querySelectorAll('.ui-detail-dialog').length, 1)
   assert.equal(document.querySelector('.detail-body h2').textContent, 'Favorite')

@@ -174,7 +174,8 @@ const date = computed(() => (value: string) => (value ? new Date(value).toLocale
   gap: var(--space-2);
   height: 22px;
   padding: 0 var(--space-2);
-  background: var(--bg-on-image);
+  background: var(--material-on-image);
+  color: var(--card-scrim-text);
   border-radius: var(--radius-full);
   font-size: var(--text-xs);
   font-weight: var(--font-bold);
@@ -196,13 +197,14 @@ const date = computed(() => (value: string) => (value ? new Date(value).toLocale
   width: 36px;
   height: 36px;
   border-radius: var(--radius-thumbnail);
-  background: var(--bg-on-image);
+  background: var(--material-on-image);
+  color: var(--card-scrim-text);
   display: grid;
   place-items: center;
   overflow: hidden;
 }
 .detail-thumbnails button.active {
-  box-shadow: 0 0 0 2px var(--text-primary);
+  box-shadow: 0 0 0 2px var(--card-scrim-text);
 }
 .detail-thumbnails img {
   width: 100%;
